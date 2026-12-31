@@ -1,0 +1,25 @@
+[package]
+name = "sentinel-agent"
+version = "0.1.0-beta.1"
+edition = "2024"
+publish = false
+license-file = "../LICENSE"
+
+[dependencies]
+anyhow = "1.0"
+aya = "0.16"
+bytemuck = {version = "1", features = ["derive"]}
+prost = "0.14"
+rustix = {version = "1.1", features = ["time"]}
+tokio = {version = "1.48", features = ["macros","rt-multi-thread","signal","sync","time","net"]}
+tonic = {version = "0.14", features = ["tls-ring"]}
+tonic-prost = "0.14"
+tracing = "0.1"
+tracing-subscriber = {version = "0.3", features = ["json"]}
+uuid = {version = "1.18", features = ["v4"]}
+
+[build-dependencies]
+tonic-prost-build = "0.14"
+
+[dev-dependencies]
+aya-obj = "0.6"
