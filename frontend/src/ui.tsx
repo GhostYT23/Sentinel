@@ -1,0 +1,291 @@
+import {
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  X,
+  Inbox,
+  AlertCircle,
+  ArrowUpRight,
+} from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { Telemetry, Page } from "./api";
+import type { UseQueryResult } from "@tanstack/react-query";
+
+export const count = (n: number) => n.toLocaleString("en-US");
+export const clock = (ts: number) => new Date(ts).toISOString().slice(11, 19);
+export const absolute = (ts: number) =>
+  new Date(ts).toISOString().replace("T", " ").replace("Z", " UTC");
+export function age(ms: number) {
+  if (!ms) return "Unknown";
+  const diff = (Date.now() - ms) / 1000;
+  if (diff < 0) return clock(ms);
+  if (diff < 60) return Math.floor(diff) + "s ago";
+  if (diff < 3600) return Math.floor(diff / 60) + "m ago";
+  if (diff < 86400) return Math.floor(diff / 3600) + "h ago";
+  return Math.floor(diff / 86400) + "d ago";
+}
+export function endpoint(ip: string, port: number) {
+  return ip
+    ? (ip.includes(":") ? "[" + ip + "]" : ip) + (port ? ":" + port : "")
+    : "—";
+}
+export function Panel({
+  title,
+  action,
+  children,
+  className = "",
+}: {
+  title: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={"panel " + className}>
+      <div className="panel-title">
+        <h2>{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+export function Field({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: string[] | [string, string][];
+}) {
+  return (
+    <select
+      value={value}
+      aria-label={label}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      {options.map((opt) =>
+        Array.isArray(opt) ? (
+          <option key={opt[0]} value={opt[0]}>
+            {opt[1]}
+          </option>
+        ) : (
+          <option key={opt} value={opt}>
+            {opt}
+          </option>
+        ),
+      )}
+    </select>
+  );
+}
+export function SearchBox({
+  placeholder,
+  value,
+  onChange,
+}: {
+  placeholder: string;
+  value: string;
+  onChange: (s: string) => void;
+}) {
+  return (
+    <label className="search">
+      <Search size={16} />
+      <input
+        aria-label={placeholder}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        type="search"
+      />
+    </label>
+  );
+}
+export function useDebounced(value: string) {
+  const [query, setQuery] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(value.trim()), 240);
+    return () => clearTimeout(t);
+  }, [value]);
+  return query;
+}
+export function Dialog({
+  title,
+  children,
+  onClose,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label={title}
+      onCancel={onClose}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose();
+      }}
+    >
+      <div className="sheet">
+        <div className="sheet-title">
+          <h2>{title}</h2>
+          <button aria-label="Close" className="icon" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+        <div className="sheet-content">{children}</div>
+      </div>
+    </dialog>
+  );
+}
+export function ErrorBox({
+  error,
+  retry,
+}: {
+  error: Error | null;
+  retry?: () => void;
+}) {
+  return error ? (
+    <div role="alert" className="warning">
+      <AlertCircle size={16} />
+      {error.message}
+      {retry && <button onClick={retry}>Retry</button>}
+    </div>
+  ) : null;
+}
+export function Empty({
+  message = "No records in this time range",
+}: {
+  message?: string;
+}) {
+  return (
+    <div className="empty">
+      <Inbox size={24} />
+      {message}
+    </div>
+  );
+}
+export function Result<T>({
+  query,
+  children,
+}: {
+  query: UseQueryResult<T>;
+  children: (data: T) => ReactNode;
+}) {
+  if (query.isPending)
+    return <div aria-label="Loading" role="status" className="skeleton" />;
+  return (
+    <>
+      <ErrorBox error={query.error} retry={() => void query.refetch()} />
+      {query.data !== undefined && children(query.data)}
+    </>
+  );
+}
+export function Pager<T>({
+  page,
+  offset,
+  setOffset,
+  size = 30,
+}: {
+  page: Page<T>;
+  offset: number;
+  setOffset: (n: number) => void;
+  size?: number;
+}) {
+  if (page.total <= size && !offset) return null;
+  return (
+    <div className="pager">
+      {page.items.length
+        ? count(offset + 1) + "–" + count(offset + page.items.length)
+        : "0"}{" "}
+      of {count(page.total)}
+      <button
+        aria-label="Previous page"
+        className="icon"
+        disabled={!offset}
+        onClick={() => setOffset(Math.max(0, offset - size))}
+      >
+        <ChevronLeft size={16} />
+      </button>
+      <button
+        aria-label="Next page"
+        className="icon"
+        disabled={offset + size >= page.total}
+        onClick={() => setOffset(offset + size)}
+      >
+        <ChevronRight size={16} />
+      </button>
+    </div>
+  );
+}
+export function Facts({ items }: { items: Record<string, ReactNode> }) {
+  return (
+    <dl>
+      {Object.entries(items).map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v === "" || v == null ? "—" : v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+export function EventFacts({ event: e }: { event: Telemetry }) {
+  return (
+    <>
+      <h3>Event metadata</h3>
+      <Facts
+        items={{
+          "Event ID": e.id,
+          Time: absolute(e.timestamp),
+          Type: e.type,
+          Host: e.host,
+          Agent: e.agent,
+          Process: e.process,
+          PID: e.pid,
+          "Parent PID": e.ppid,
+          Container: e.container,
+        }}
+      />
+      {e.type === "connect" && (
+        <>
+          <h3>Connection</h3>
+          <Facts
+            items={{
+              Source: endpoint(e.src, e.sport),
+              Destination: endpoint(e.dst, e.dport),
+              Protocol: e.protocol,
+              State: e.state,
+            }}
+          />
+        </>
+      )}
+    </>
+  );
+}
+export function OpenItem({
+  children,
+  onClick,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+}) {
+  return (
+    <button className="item-link" onClick={onClick}>
+      {children}
+      <ArrowUpRight size={14} />
+    </button>
+  );
+}
+export function Severity({ level }: { level: string }) {
+  return <span className={"severity " + level}>{level}</span>;
+}
