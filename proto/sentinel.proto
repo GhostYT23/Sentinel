@@ -1,0 +1,41 @@
+syntax = "proto3";
+package sentinel.v1;
+option go_package = "github.com/GhostYT23/Sentinel/backend/gen/v1;v1";
+
+service Ingest {
+  // A heartbeat is a batch with no events. Retry the same IDs on transient errors.
+  rpc Publish(Batch) returns (Receipt);
+}
+
+message Event {
+  string id = 1;
+  uint32 schema_version = 2;
+  string type = 3; // exec, exit, fork, connect
+  int64 timestamp_ms = 4;
+  uint32 pid = 5;
+  optional uint32 ppid = 6;
+  string process = 7;
+  string container = 8;
+  string protocol = 9; // tcp
+  string src = 10; // IP literal
+  uint32 sport = 11;
+  string dst = 12;
+  uint32 dport = 13;
+  string state = 14;
+}
+message Batch {
+  string agent = 1;
+  string host = 2;
+  string version = 3;
+  repeated string capabilities = 4;
+  uint64 observed = 5;
+  uint64 transmitted = 6;
+  uint64 dropped = 7;
+  uint32 queued = 8;
+  uint32 capacity = 9;
+  uint64 uptime = 10; // seconds
+  repeated Event events = 11; // at most 256 records
+}
+message Receipt {
+  uint32 accepted = 1; // new records, excluding duplicates
+}
