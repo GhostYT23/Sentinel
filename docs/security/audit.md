@@ -2,7 +2,7 @@
 
 **Scope.** The review started on the integrated implementation at `c3e6abd` and included the subsequent integration suite, browser tests, CI revision `5759159`, and remediation `a3690e6`. The reviewer had no implementation role before this review. All dynamic checks used local Sentinel components and synthetic test identities. See the [threat model](threat-model.md) for deployment assumptions.
 
-**Assessment.** One medium-severity resource-control issue was confirmed and fixed. No critical or high-severity issue was confirmed in the reviewed scope. This is a bounded engineering review for a single-trust-domain beta. It does not certify production security.
+**Assessment.** One medium-severity resource-control issue was confirmed and fixed. No critical or high-severity application finding remains open. The [dependency addendum](#dependency-addendum) records the separately reported high-severity scanner alerts and their resolution. This is a bounded engineering review for a single-trust-domain beta. It does not certify production security.
 
 ## Verified finding
 
@@ -49,4 +49,17 @@ The integration script requires Docker, the agent toolchain and a Playwright-com
 - A compromised monitored host can misrepresent its own events. The bounded deduplication window and memory-only sensor queue do not guarantee lossless or exactly-once delivery. A compromised CA or database administrator remains outside the trust model.
 - The lab uses explicit plaintext database transport on an isolated network. Keep it private and use verified database TLS for remote deployments. Public demo administration would allow changes to simulated state. Keep the demo on loopback.
 - The health regression checks admission deterministically. It does not measure large-scale denial-of-service resistance. Extended load, certificate revocation during active sessions, deployment-specific systemd permissions, multiple kernels, backup encryption and recovery after infrastructure failure remain unverified.
-- No external targets were tested. Hosted Go vulnerability analysis and runtime-image scanning were still in progress at review time. Consult the [workflow history](https://github.com/GhostYT23/Sentinel/actions/workflows/verify.yml) for the precise revision before publishing. The runtime-image job targets the application image. Independently scan the pinned ClickHouse image before adopting it in a managed environment.
+- No external targets were tested. The follow-up below records the hosted Go and runtime-image scan results. Consult the [workflow history](https://github.com/GhostYT23/Sentinel/actions/workflows/verify.yml) for the precise revision before publishing. The runtime-image job targets the application image. Independently scan the pinned ClickHouse image before adopting it in a managed environment.
+
+## Dependency addendum
+
+**SEN-002 · High dependency alerts · Closed.** [Verify run 53191298098](https://github.com/GhostYT23/Sentinel/actions/runs/53191298098) on `3958b0f` failed two independent controls. The Go dependency graph selected `golang.org/x/net` v0.60.0, which was also present in the application image.
+
+| Evidence | Interpretation |
+| --- | --- |
+| govulncheck flagged [GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052) and identified v0.64.0 as fixed | The static call graph included affected code. |
+| Trivy reported CVE-2026-78661 and CVE-2026-97044 at high severity in the Go binary | The packaged module version was associated with denial-of-service advisories. Trivy listed fixes in v0.62.0 and v0.64.0 respectively. |
+
+These reports establish dependency exposure. They do not establish three distinct application defects or demonstrate an outage in Sentinel. The review did not attempt to induce service failure.
+
+**Remediation and verification.** The recommended upgrade was applied in [acfc48f](https://github.com/GhostYT23/Sentinel/commit/acfc48f2661549c8048ece6a748b4e87bfa40257). Review of the module manifest and checksums confirmed x/net v0.64.0, x/sys v0.50.0 and x/text v0.44.0. The scanner configuration and severity threshold remained unchanged. [Verify run 53191691274](https://github.com/GhostYT23/Sentinel/actions/runs/53191691274) on descendant `3f3052a` passed all four jobs. govulncheck reported no vulnerabilities and Trivy reported zero high or critical findings for `bin/sentinel`. Go vet, race tests, authenticated ingestion, acknowledgment recovery, and Git history scanning also passed. These results cover the tested revision and advisory databases available during that run.
