@@ -1,0 +1,25 @@
+#!/bin/busybox sh
+set -u
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mount -t tracefs tracefs /sys/kernel/tracing
+ip link set lo up
+uname -r
+export SENTINEL_AGENT=node-1 SENTINEL_HOST=lab.local SENTINEL_ENDPOINT=https://127.0.0.1:9443
+export SENTINEL_CA=/ca.crt SENTINEL_CERT=/agent.crt SENTINEL_KEY=/agent.key
+/receiver &
+/sentinel-agent --check || { cat /sys/kernel/tracing/events/sock/inet_sock_set_state/format; poweroff -f; }
+/sentinel-agent &
+agent=$!
+sleep 4
+for n in 1 2 3; do
+  # The connection should be refused. We observe intent, not success.
+  /bin/wget -q -O /dev/null http://127.0.0.1:18765/ || true
+  sleep 2
+done
+kill -TERM "$agent"
+wait "$agent" && echo SHUTDOWN_OK
+poweroff -f
