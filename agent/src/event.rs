@@ -68,7 +68,7 @@ pub fn decode(bytes: &[u8], containers: &Containers) -> Option<Event> {
         r#type: kind.into(),
         timestamp_ms: now_ms(ClockId::Realtime) - (boot - at),
         pid: record.pid,
-        ppid: (record.kind == 1 && record.creator > 0).then_some(record.creator),
+        ppid: (record.creator > 0).then_some(record.creator),
         process,
         container: containers.get(&record.cgroup).cloned().unwrap_or_default(),
         ..Default::default()
@@ -116,7 +116,9 @@ mod tests {
         r.kind = 2;
         let e = decode(bytes_of(&r), &Containers::new()).unwrap();
         assert_eq!(e.r#type, "exit");
-        assert_eq!(e.ppid, None);
+        assert_eq!(e.ppid, Some(5));
+        r.creator = 0;
+        assert_eq!(decode(bytes_of(&r), &Containers::new()).unwrap().ppid, None);
         assert!(e.container.is_empty());
     }
 
@@ -138,6 +140,9 @@ mod tests {
         assert_eq!(e.dst, "192.0.2.1");
         assert_eq!(e.dport, 443);
         assert_eq!(e.sport, 0);
+        assert_eq!(e.ppid, None);
+        r.creator = 42;
+        assert_eq!(decode(bytes_of(&r), &ids).unwrap().ppid, Some(42));
         r.family = 10;
         r.dst = Ipv6Addr::LOCALHOST.octets();
         assert_eq!(decode(bytes_of(&r), &ids).unwrap().dst, "::1");

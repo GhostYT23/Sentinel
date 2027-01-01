@@ -54,6 +54,7 @@ async function verify() {
       const exec = events.find((e) => e.type === "exec");
       expect(exec).toMatchObject({ agent: "node-1", ppid: 1 });
       expect(events).toHaveLength(3);
+      for (const event of events) expect(event.ppid).toBe(1);
       expect(events).toContainEqual(
         expect.objectContaining({
           pid: exec.pid,

@@ -49,8 +49,8 @@ Use a regular agent key owned by the service user with mode 0600 or 0400. Use a 
 | Event | Always collected | Conditional or absent |
 | --- | --- | --- |
 | exec | Leader PID, task comm, boot-relative event time converted to UTC | Creating TGID as ppid if retained in the fork map |
-| exit | Leader PID and final comm | Leader exit can precede the last thread. No exit code |
-| connect | Initiating TGID, comm, TCP, SYN_SENT, IPv4 or IPv6 destination and port | Source IP and port if assigned. No handshake outcome |
+| exit | Leader PID and final comm | Creating TGID if retained. Leader exit can precede the last thread. No exit code |
+| connect | Initiating TGID, comm, TCP, SYN_SENT, IPv4 or IPv6 destination and port | Creating TGID if retained. Source IP and port if assigned. No handshake outcome |
 | fork | Creator and child IDs retained internally | No standalone fork from this sensor. The wire type also supports explicit producers |
 
 The kernel passes fixed 80-byte records through a 4 MiB ring. The creator map has 65,536 LRU entries. An exec that predates attachment is invisible. Creator attribution may differ from the current parent after adoption. A task name is mutable, limited to 15 bytes and normalized to printable characters. An endpoint describes an attempt. Later state changes may occur in unrelated softirq contexts. UDP, command lines, environment, paths and payloads are omitted.

@@ -32,6 +32,10 @@ struct event {
 _Static_assert(sizeof(struct event) == 80, "record ABI mismatch");
 
 static __attribute__((always_inline)) int emit(struct event *e) {
+    // Always use the leader key, including connections initiated by a thread.
+    u32 *creator = lookup(&CREATORS, &e->pid);
+    if (creator)
+        e->creator = *creator;
     e->boot_ns = boot_ns();
     e->cgroup = current_cgroup();
     current_comm(e->comm, sizeof(e->comm));
@@ -62,9 +66,6 @@ int on_fork_short(u32 *ctx) { return track(ctx[5]); }
 SEC("tracepoint/sched/sched_process_exec")
 int on_exec(void *ctx) {
     struct event e = { .kind = EXEC, .pid = current_ids() >> 32 };
-    u32 *creator = lookup(&CREATORS, &e.pid);
-    if (creator)
-        e.creator = *creator;
     return emit(&e);
 }
 
@@ -72,11 +73,12 @@ SEC("tracepoint/sched/sched_process_exit")
 int on_exit(void *ctx) {
     u64 ids = current_ids();
     u32 tid = ids;
+    if (tid == ids >> 32) {
+        struct event e = { .kind = EXIT, .pid = tid };
+        emit(&e);
+    }
     remove_key(&CREATORS, &tid);
-    if (tid != ids >> 32)
-        return 0;
-    struct event e = { .kind = EXIT, .pid = tid };
-    return emit(&e);
+    return 0;
 }
 
 // Startup checks all accessed fields against tracefs before selecting this ABI.
