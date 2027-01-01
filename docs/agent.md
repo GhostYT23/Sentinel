@@ -1,0 +1,72 @@
+# Linux sensor
+
+The sensor loads four tracepoints using Aya. Clang emits a little-endian eBPF object from [events.c](../agent/ebpf/events.c). Cargo embeds it with the Rust program. This keeps the probe ABI small and avoids a separate nightly Rust toolchain. The object declares its actual custom license and uses no GPL-only helpers.
+
+| Environment | Support |
+| --- | --- |
+| Debian x86-64 6.12.117, tracefs and BPF enabled | Tested in a disposable QEMU guest |
+| Other x86-64 Linux 5.15+ kernels | Candidates subject to tracepoint layout checks, verifier and local security policy |
+| Missing tracefs, capabilities or compatible field offsets | Fails startup with diagnostics |
+| Linux before 5.15, other architectures and non-Linux hosts | Unsupported |
+
+BTF is unnecessary because the probes read checked tracepoint fields and helper results, with no kernel structure traversal. The loader checks effective CAP_BPF and CAP_PERFMON and accepts a legacy CAP_SYS_ADMIN environment. Grant only the first two capabilities. Kernel lockdown, LSM policy and memory budgets can still deny attachment. The guest runs in isolation with no virtual NIC. Running the dashboard on a container host does not grant the sensor access to that kernel.
+
+## Local setup
+
+Install a stable Rust toolchain supporting edition 2024, Clang with the BPF target, and protoc 3.15 or newer. From the repository root run `make agent`. Run the resulting file under a dedicated service identity on an authorized host. Its preflight command is `agent/target/release/sentinel-agent --check`. The service needs read access to tracefs directory entries and the id and format files for sched_process_fork, sched_process_exec, sched_process_exit under sched and inet_sock_set_state under sock. Restrict grants to these paths. The actual run loads and attaches the programs, sets no_new_privs and clears effective, permitted and inheritable capabilities before establishing network connections.
+
+Start the [local TLS stack](deployment.md) first. Install only the contents of .local/pki/agent in the sensor's private credential directory. Never provision the signing key or dashboard credentials to the sensor. For example, a systemd unit can use these settings after installing the binary and provisioning the sentinel account. Adjust the paths for your distribution.
+
+```ini
+[Unit]
+Description=Sentinel host sensor
+After=network.target
+
+[Service]
+User=sentinel
+Group=sentinel
+ExecStart=/usr/local/libexec/sentinel-agent
+AmbientCapabilities=CAP_BPF CAP_PERFMON
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+Environment=SENTINEL_AGENT=node-1 SENTINEL_HOST=lab.local
+Environment=SENTINEL_ENDPOINT=https://127.0.0.1:9443
+Environment=SENTINEL_CA=/etc/sentinel/ca.crt
+Environment=SENTINEL_CERT=/etc/sentinel/agent.crt
+Environment=SENTINEL_KEY=/etc/sentinel/agent.key
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=15
+```
+
+Use a regular agent key owned by the service user with mode 0600 or 0400. Use a certificate issued for the exact identity and host. On another host replace the endpoint and issue a matching server certificate. The systemd example requires site-specific tracefs permissions and has not been tested under systemd. For rotation, provision the new files, restart and verify fresh heartbeats. Revoke a compromised issuing CA at the server and restart existing sessions.
+
+## Observations
+
+| Event | Always collected | Conditional or absent |
+| --- | --- | --- |
+| exec | Leader PID, task comm, boot-relative event time converted to UTC | Creating TGID as ppid if retained in the fork map |
+| exit | Leader PID and final comm | Leader exit can precede the last thread. No exit code |
+| connect | Initiating TGID, comm, TCP, SYN_SENT, IPv4 or IPv6 destination and port | Source IP and port if assigned. No handshake outcome |
+| fork | Creator and child IDs retained internally | No standalone fork from this sensor. The wire type also supports explicit producers |
+
+The kernel passes fixed 80-byte records through a 4 MiB ring. The creator map has 65,536 LRU entries. An exec that predates attachment is invisible. Creator attribution may differ from the current parent after adoption. A task name is mutable, limited to 15 bytes and normalized to printable characters. An endpoint describes an attempt. Later state changes may occur in unrelated softirq contexts. UDP, command lines, environment, paths and payloads are omitted.
+
+The optional SENTINEL_CONTAINERS file maps observed numeric cgroup IDs to operator-supplied container labels, one pair separated by whitespace per line. Supply a trusted current mapping and restart after changes. IDs can be reused. Without a mapping, container fields stay empty. The sensor does not discover containers through a runtime socket.
+
+SENTINEL_QUEUE sets the userspace bound from 1 to 65,536 records, default 4,096. When full, new records are dropped. Counters include failed ring submissions and invalid records. The dispatcher retries transient failures with the same IDs and capped exponential backoff. Invalid batches are discarded and counted. A persistent authentication rejection stops dispatch. Heartbeats carry counters every ten seconds when idle. Counters reset on process restart. SIGTERM detaches probes, drains the ring and allows six seconds for queued delivery. A crash or prolonged outage can lose unconfirmed records. There is no disk spool.
+
+## Reproduce the kernel check
+
+Install qemu-system-x86, a static BusyBox with wget, a trusted readable BPF-enabled x86-64 Linux kernel image, Python 3 and OpenSSL. Run from the repository root after installing the Go toolchain and sensor prerequisites.
+
+```sh
+make generate
+(cd agent && cargo build --locked)
+python3 tests/kernel/guest.py /path/to/vmlinuz agent/target/debug/sentinel-agent --busybox /usr/bin/busybox
+```
+
+Use only trusted binaries because the harness invokes ldd. It builds an ephemeral initramfs with short-lived lab certificates, the agent and a loopback-only Go mTLS test receiver. The guest mounts tracefs and attempts a connection to a deliberately closed loopback port. A connection refusal is expected. Passing requires the correlated events and successful termination. The guest has no external network or host disk mount.

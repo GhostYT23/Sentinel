@@ -1,0 +1,725 @@
+openapi: 3.1.0
+info:
+  title: Sentinel dashboard API
+  version: 0.1.0-beta.1
+  description: UTC Unix milliseconds. Time bounds are inclusive. Paging defaults to descending order.
+    Unknown strings are empty and unknown ports are zero. Same-origin JSON bodies are limited to 16 KiB.
+    See docs/backend.md for authentication, policy semantics and quotas.
+servers:
+- url: /api
+security:
+- SessionCookie: []
+paths:
+  /health:
+    get:
+      summary: Check storage readiness
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        default:
+          $ref: '#/components/responses/Error'
+        '503':
+          description: Storage unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /session:
+    get:
+      summary: Inspect the current role
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      summary: Exchange a role token for a one-hour secure session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - token
+              properties:
+                token:
+                  type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        default:
+          $ref: '#/components/responses/Error'
+      security: []
+    delete:
+      summary: Invalidate the session
+      responses:
+        '204':
+          description: Signed out
+        default:
+          $ref: '#/components/responses/Error'
+  /metrics:
+    get:
+      summary: Summarize projected events and active inventory
+      parameters:
+      - $ref: '#/components/parameters/since'
+      - $ref: '#/components/parameters/until'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Metrics'
+        default:
+          $ref: '#/components/responses/Error'
+  /stream:
+    get:
+      summary: Subscribe to refresh notifications
+      responses:
+        '200':
+          description: SSE data messages contain refresh hints
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        default:
+          $ref: '#/components/responses/Error'
+  /events:
+    get:
+      summary: Search events
+      parameters:
+      - $ref: '#/components/parameters/since'
+      - $ref: '#/components/parameters/until'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/host'
+      - $ref: '#/components/parameters/container'
+      - $ref: '#/components/parameters/pid'
+      - $ref: '#/components/parameters/process'
+      - $ref: '#/components/parameters/type'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /connections:
+    get:
+      summary: Inspect TCP attempts
+      parameters:
+      - $ref: '#/components/parameters/since'
+      - $ref: '#/components/parameters/until'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/host'
+      - $ref: '#/components/parameters/container'
+      - $ref: '#/components/parameters/pid'
+      - $ref: '#/components/parameters/process'
+      - $ref: '#/components/parameters/type'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /processes:
+    get:
+      summary: Show latest matching event per host and PID
+      parameters:
+      - $ref: '#/components/parameters/since'
+      - $ref: '#/components/parameters/until'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/host'
+      - $ref: '#/components/parameters/container'
+      - $ref: '#/components/parameters/pid'
+      - $ref: '#/components/parameters/process'
+      - $ref: '#/components/parameters/type'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /detections:
+    get:
+      summary: Review detections and original rule evidence
+      parameters:
+      - $ref: '#/components/parameters/since'
+      - $ref: '#/components/parameters/until'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/host'
+      - $ref: '#/components/parameters/container'
+      - $ref: '#/components/parameters/pid'
+      - $ref: '#/components/parameters/process'
+      - $ref: '#/components/parameters/type'
+      - $ref: '#/components/parameters/status'
+      - $ref: '#/components/parameters/severity'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetectionPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /agents:
+    get:
+      summary: List agents
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/host'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /hosts:
+    get:
+      summary: List hosts
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/host'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /rules:
+    get:
+      summary: List rules by ID
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/sort'
+      - $ref: '#/components/parameters/q'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RulePage'
+        default:
+          $ref: '#/components/responses/Error'
+  /rules/{id}:
+    parameters:
+    - name: id
+      required: true
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._-]{1,64}$
+      in: path
+    put:
+      summary: Admin only. Use version zero to create or current version to replace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Rule'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        default:
+          $ref: '#/components/responses/Error'
+  /detections/{id}/ack:
+    parameters:
+    - name: id
+      required: true
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._-]{1,64}$
+      in: path
+    post:
+      summary: Admin only. Acknowledge a detection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detection'
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      name: __Host-sentinel
+      in: cookie
+  responses:
+    Error:
+      description: Invalid request, authentication, role, version conflict, quota or storage error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  parameters:
+    since:
+      name: since
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+      in: query
+    until:
+      name: until
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+      in: query
+    limit:
+      name: limit
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 100
+      in: query
+    offset:
+      name: offset
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 1000000
+      in: query
+    pid:
+      name: pid
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 4294967295
+      in: query
+    q:
+      name: q
+      schema:
+        type: string
+        maxLength: 256
+      in: query
+    host:
+      name: host
+      schema:
+        type: string
+        maxLength: 256
+      in: query
+    container:
+      name: container
+      schema:
+        type: string
+        maxLength: 256
+      in: query
+    process:
+      name: process
+      schema:
+        type: string
+        maxLength: 256
+      in: query
+    type:
+      name: type
+      schema:
+        type: string
+        enum:
+        - exec
+        - exit
+        - fork
+        - connect
+      in: query
+    severity:
+      name: severity
+      schema:
+        type: string
+        enum:
+        - low
+        - medium
+        - high
+        - critical
+      in: query
+    status:
+      name: status
+      schema:
+        type: string
+        enum:
+        - open
+        - acknowledged
+      in: query
+    sort:
+      name: sort
+      schema:
+        type: string
+        enum:
+        - asc
+        - desc
+      in: query
+  schemas:
+    Error:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: string
+    Health:
+      type: object
+      required:
+      - ok
+      properties:
+        ok:
+          type: boolean
+    Session:
+      type: object
+      required:
+      - demo
+      - role
+      properties:
+        demo:
+          type: boolean
+        role:
+          type: string
+          enum:
+          - anonymous
+          - viewer
+          - admin
+    Event:
+      type: object
+      required:
+      - id
+      - host
+      - agent
+      - process
+      - container
+      - protocol
+      - src
+      - dst
+      - state
+      - timestamp
+      - pid
+      - sport
+      - dport
+      - ppid
+      - type
+      properties:
+        id:
+          type: string
+        host:
+          type: string
+        agent:
+          type: string
+        process:
+          type: string
+        container:
+          type: string
+        protocol:
+          type: string
+        src:
+          type: string
+        dst:
+          type: string
+        state:
+          type: string
+        timestamp:
+          type: integer
+          format: int64
+        pid:
+          type: integer
+          format: int64
+        sport:
+          type: integer
+          format: int64
+        dport:
+          type: integer
+          format: int64
+        ppid:
+          type:
+          - integer
+          - 'null'
+        type:
+          type: string
+          enum:
+          - exec
+          - exit
+          - fork
+          - connect
+    Rule:
+      type: object
+      required:
+      - id
+      - name
+      - description
+      - value
+      - rationale
+      - falsePositives
+      - investigation
+      - version
+      - enabled
+      - kind
+      - severity
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        value:
+          type: string
+        rationale:
+          type: string
+        falsePositives:
+          type: string
+        investigation:
+          type: string
+        version:
+          type: integer
+          format: int64
+        enabled:
+          type: boolean
+        kind:
+          type: string
+          enum:
+          - destination
+          - process
+          - burst
+        severity:
+          type: string
+          enum:
+          - low
+          - medium
+          - high
+          - critical
+    Detection:
+      type: object
+      required:
+      - id
+      - timestamp
+      - rule
+      - event
+      - status
+      properties:
+        id:
+          type: string
+        timestamp:
+          type: integer
+          format: int64
+        rule:
+          $ref: '#/components/schemas/Rule'
+        event:
+          $ref: '#/components/schemas/Event'
+        status:
+          type: string
+          enum:
+          - open
+          - acknowledged
+    Agent:
+      type: object
+      required:
+      - agent
+      - host
+      - version
+      - observed
+      - transmitted
+      - dropped
+      - queued
+      - capacity
+      - uptime
+      - lastSeen
+      - online
+      - capabilities
+      properties:
+        agent:
+          type: string
+        host:
+          type: string
+        version:
+          type: string
+        observed:
+          type: integer
+          format: int64
+        transmitted:
+          type: integer
+          format: int64
+        dropped:
+          type: integer
+          format: int64
+        queued:
+          type: integer
+          format: int64
+        capacity:
+          type: integer
+          format: int64
+        uptime:
+          type: integer
+          format: int64
+        lastSeen:
+          type: integer
+          format: int64
+        online:
+          type: boolean
+        capabilities:
+          type: array
+          items:
+            type: string
+    Bucket:
+      type: object
+      required:
+      - timestamp
+      - events
+      - connections
+      properties:
+        timestamp:
+          type: integer
+          format: int64
+        events:
+          type: integer
+          format: int64
+        connections:
+          type: integer
+          format: int64
+    Metrics:
+      type: object
+      required:
+      - hosts
+      - agents
+      - processes
+      - events
+      - connections
+      - detections
+      - trend
+      - rate
+      properties:
+        hosts:
+          type: integer
+          format: int64
+        agents:
+          type: integer
+          format: int64
+        processes:
+          type: integer
+          format: int64
+        events:
+          type: integer
+          format: int64
+        connections:
+          type: integer
+          format: int64
+        detections:
+          type: integer
+          format: int64
+        trend:
+          type: array
+          items:
+            $ref: '#/components/schemas/Bucket'
+        rate:
+          type: number
+    EventPage:
+      type: object
+      required:
+      - total
+      - items
+      properties:
+        total:
+          type: integer
+          format: int64
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+    RulePage:
+      type: object
+      required:
+      - total
+      - items
+      properties:
+        total:
+          type: integer
+          format: int64
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Rule'
+    DetectionPage:
+      type: object
+      required:
+      - total
+      - items
+      properties:
+        total:
+          type: integer
+          format: int64
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Detection'
+    AgentPage:
+      type: object
+      required:
+      - total
+      - items
+      properties:
+        total:
+          type: integer
+          format: int64
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Agent'
