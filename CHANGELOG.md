@@ -1,0 +1,22 @@
+# Changelog
+
+## 0.1.0-beta.1
+
+First public beta for controlled Linux environments and local evaluation.
+
+### Included
+
+- Rust and Aya sensor with embedded eBPF tracepoints for exec, leader exit, creator tracking and outbound IPv4/IPv6 TCP attempts. Optional static cgroup labels, drop counters, bounded buffering and mTLS delivery.
+- Go ingestion and HTTPS console service with versioned Protobuf, ClickHouse journal, configurable retention, bounded read model, live refresh and viewer/admin permissions.
+- Versioned process, destination and connection-burst rules. Evidence remains available after acknowledgment and rule edits.
+- React console with overview, network topology, event history, process relationships, investigations, rules and sensor inventory. A separate local demo replays synthetic telemetry.
+
+### Verification and fixes
+
+- Real Linux guest check with authenticated event receipt and clean shutdown. Separate Rust test producer, ClickHouse recovery and browser role checks.
+- Bound public readiness probes to two concurrent storage calls. Upgraded golang.org/x/net to v0.64.0 after dependency alerts. See the [security review](docs/security/audit.md).
+- Reduced saturated-window allocation and page sorting costs. Corrected topology contrast, stream reconnection and timing of event pause during filtering.
+
+### Compatibility
+
+The console archive targets Linux x86-64. The sensor is built from source. Kernel testing covered Debian 6.12.117 in an isolated guest. The projection is bounded, sensor queues are volatile and operators share one trust domain. Review [deployment](docs/deployment.md), [known limitations](README.md#security-and-limits) and [measurements](benchmarks/README.md) before use.
