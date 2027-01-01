@@ -22,10 +22,20 @@ type api struct {
 	auth    access
 	streams chan struct{}
 	calls   chan struct{}
+	probes  chan struct{}
 }
 
 func Dashboard(state *monitor.State, demo bool, admin, viewer string, static fs.FS) http.Handler {
-	a := &api{state: state, auth: access{demo: demo, admin: sha256.Sum256([]byte(admin)), viewer: sha256.Sum256([]byte(viewer)), sessions: make(map[string]session)}, streams: make(chan struct{}, 64), calls: make(chan struct{}, 16)}
+	a := &api{
+		state: state,
+		auth: access{
+			demo: demo, admin: sha256.Sum256([]byte(admin)), viewer: sha256.Sum256([]byte(viewer)),
+			sessions: make(map[string]session),
+		},
+		streams: make(chan struct{}, 64),
+		calls:   make(chan struct{}, 16),
+		probes:  make(chan struct{}, 2),
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/", a.route)
 	if static != nil {
@@ -84,6 +94,14 @@ func (a *api) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "/api/health" && r.Method == "GET" {
+		// Public readiness checks have a separate, small database I/O budget.
+		select {
+		case a.probes <- struct{}{}:
+			defer func() { <-a.probes }()
+		default:
+			respond(w, http.StatusServiceUnavailable, map[string]bool{"ok": false})
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
 		ok := a.state.Healthy(ctx)
