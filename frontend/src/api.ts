@@ -137,6 +137,7 @@ export function useWrite<T>(
   onSuccess?: () => void,
 ) {
   return useMutation({
+    gcTime: 0,
     mutationFn: (body: T) => request(path, method, body),
     onSuccess: () => {
       if (path === "session") client.removeQueries({ queryKey: ["resource"] });
@@ -148,19 +149,26 @@ export function useWrite<T>(
 export function useStream() {
   const [state, setState] = useState("Connecting");
   useEffect(() => {
-    const source = new EventSource("/api/stream");
+    let source: EventSource;
+    let reconnect: ReturnType<typeof setTimeout>;
     let dirty = false;
-    source.onopen = () => {
-      setState("Connected");
-      dirty = true;
-    };
-    source.onmessage = () => {
-      dirty = true;
-    };
-    source.onerror = () => {
-      setState("Reconnecting");
-      void client.invalidateQueries({ queryKey: ["session"] });
-    };
+    function start() {
+      source = new EventSource("/api/stream");
+      source.onopen = () => {
+        setState("Connected");
+        dirty = true;
+      };
+      source.onmessage = () => {
+        dirty = true;
+      };
+      source.onerror = () => {
+        source.close();
+        setState("Reconnecting");
+        reconnect = setTimeout(start, 5000);
+        void client.invalidateQueries({ queryKey: ["session"] });
+      };
+    }
+    start();
     const timer = setInterval(() => {
       if (dirty && document.visibilityState === "visible") {
         dirty = false;
@@ -173,6 +181,7 @@ export function useStream() {
     return () => {
       source.close();
       clearInterval(timer);
+      clearTimeout(reconnect);
     };
   }, []);
   return state;

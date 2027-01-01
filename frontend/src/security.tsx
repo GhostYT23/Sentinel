@@ -127,7 +127,7 @@ export function Detections({ compact = false }: { compact?: boolean }) {
           <>
             {data.items.length ? (
               <div className="scroll">
-                <table>
+                <table className="detection-table">
                   <thead>
                     <tr>
                       <th>Severity</th>

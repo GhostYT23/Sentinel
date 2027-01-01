@@ -33,10 +33,10 @@ function layout(events: Telemetry[]) {
   columns.forEach((column, i) =>
     column.forEach((item, index) => {
       const Icon = [Server, Box, Globe][i];
-      const y = (((max + 1) * (index + 1)) / (column.length + 1) - 1) * 84;
+      const y = (((max + 1) * (index + 1)) / (column.length + 1) - 1) * 76;
       nodes.push({
-        id: item.key,
-        position: { x: i * 365, y },
+        id: encodeURIComponent(item.key),
+        position: { x: i * 455, y },
         targetPosition: Position.Left,
         sourcePosition: Position.Right,
         type: i === 0 ? "input" : i === 2 ? "output" : "default",
@@ -61,15 +61,15 @@ function layout(events: Telemetry[]) {
     const color = item.from[0] === "h" ? "#598ef3" : "#3ebaac";
     const n = item.events.length;
     return {
-      id: item.key,
-      source: item.from,
-      target: item.to,
+      id: encodeURIComponent(item.key),
+      source: encodeURIComponent(item.from),
+      target: encodeURIComponent(item.to),
       data: { item },
       ariaLabel: item.label + ", " + n + " connections",
       style: { stroke: color, strokeWidth: 1 + Math.log2(n) / 2 },
       markerEnd: { type: MarkerType.ArrowClosed, color },
       label: String(n),
-      labelStyle: { fill: "#dee8fb", fontWeight: 600 },
+      labelStyle: { fill: "#dee8fb", fontWeight: 600, fontSize: 14 },
       labelBgStyle: { fill: "#1b2636", stroke: "#334258" },
       labelBgBorderRadius: 5,
       labelBgPadding: [7, 4],
@@ -122,7 +122,7 @@ function MapCanvas({ data }: { data: Page<Telemetry> }) {
           nodes={nodes}
           edges={edges}
           fitView
-          fitViewOptions={{ padding: 0.08, maxZoom: 1.3 }}
+          fitViewOptions={{ padding: "3%", maxZoom: 1.3 }}
           nodesConnectable={false}
           nodesDraggable={false}
           deleteKeyCode={null}
@@ -139,11 +139,27 @@ function MapCanvas({ data }: { data: Page<Telemetry> }) {
           <Controls showInteractive={false} />
         </ReactFlow>
       </div>
-      <p className="note">
-        Showing {count(shown)} of {count(data.total)} connections. Limited to
-        the latest 500 records and 12 nodes per column. Select a node or link to
-        inspect its observations.
-      </p>
+      <div className="map-footer">
+        <Field
+          label="Inspect path"
+          value=""
+          options={[
+            ["", "Inspect a link…"],
+            ...edges.map(
+              (e, i) =>
+                [String(i), (e.data?.item as Group).label] as [string, string],
+            ),
+          ]}
+          onChange={(v) => {
+            if (v) inspect(edges[Number(v)]);
+          }}
+        />
+        <p className="note">
+          Showing {count(shown)} of {count(data.total)} connections. Limited to
+          the latest 500 records and 12 nodes per column. Select a node or link
+          to inspect its observations.
+        </p>
+      </div>
       {active && <Selection group={active} onClose={() => select(undefined)} />}
     </>
   );

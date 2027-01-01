@@ -8,10 +8,10 @@
   --xy-node-border: 1px solid #35445b;
 }
 .network-map .react-flow__node {
-  width: 205px;
+  width: 224px;
   border-radius: 8px;
   cursor: pointer;
-  padding: 12px;
+  padding: 9px;
 }
 .network-map .react-flow__edge {
   cursor: pointer;
@@ -51,18 +51,53 @@
   text-overflow: ellipsis;
 }
 .network-node b {
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 550;
 }
 .network-node small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   margin-top: 3px;
 }
 .map-stats {
   display: flex;
   justify-content: space-around;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
   padding: 10px 0;
+}
+.network-map .react-flow {
+  color-scheme: dark;
+  --xy-node-color: #e7edf5;
+}
+.network-map .react-flow__controls-button {
+  padding: 7px;
+  min-height: 32px;
+  width: 32px;
+}
+.network-map .react-flow__controls-button svg {
+  width: 15px;
+  height: 15px;
+}
+.map-footer {
+  display: flex;
+  align-items: center;
+  padding: 8px 18px;
+  gap: 14px;
+}
+.map-footer select {
+  max-width: min(100%, 260px);
+}
+.map-footer .note {
+  padding: 0;
+}
+@media (max-width: 790px) {
+  .map-footer {
+    display: grid;
+    grid-template-columns: 100%;
+    gap: 8px;
+  }
+  .map-stats {
+    font-size: 11px;
+  }
 }
