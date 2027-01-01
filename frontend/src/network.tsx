@@ -1,0 +1,190 @@
+import {
+  ReactFlow,
+  Background,
+  Controls,
+  Position,
+  MarkerType,
+  type Node,
+  type Edge,
+} from "@xyflow/react";
+import "@xyflow/react/style.css";
+import { Server, Globe, Box } from "lucide-react";
+import { useState, useMemo } from "react";
+import { useResource, type Page, type Telemetry } from "./api";
+import { type Group, organize } from "./graph";
+import {
+  Dialog,
+  Field,
+  Result,
+  Panel,
+  Empty,
+  SearchBox,
+  EventFacts,
+  absolute,
+  count,
+  useDebounced,
+} from "./ui";
+import "./network.css";
+
+function layout(events: Telemetry[]) {
+  const { columns, links, shown } = organize(events);
+  const nodes: Node[] = [];
+  const max = Math.max(...columns.map((c) => c.length));
+  columns.forEach((column, i) =>
+    column.forEach((item, index) => {
+      const Icon = [Server, Box, Globe][i];
+      const y = (((max + 1) * (index + 1)) / (column.length + 1) - 1) * 84;
+      nodes.push({
+        id: item.key,
+        position: { x: i * 365, y },
+        targetPosition: Position.Left,
+        sourcePosition: Position.Right,
+        type: i === 0 ? "input" : i === 2 ? "output" : "default",
+        className: "group-" + i,
+        ariaLabel: item.label + ", " + item.detail,
+        data: {
+          item,
+          label: (
+            <div className="network-node">
+              <Icon size={20} />
+              <div>
+                <b>{item.label}</b>
+                <small>{item.detail}</small>
+              </div>
+            </div>
+          ),
+        },
+      });
+    }),
+  );
+  const edges: Edge[] = links.map((item) => {
+    const color = item.from[0] === "h" ? "#598ef3" : "#3ebaac";
+    const n = item.events.length;
+    return {
+      id: item.key,
+      source: item.from,
+      target: item.to,
+      data: { item },
+      ariaLabel: item.label + ", " + n + " connections",
+      style: { stroke: color, strokeWidth: 1 + Math.log2(n) / 2 },
+      markerEnd: { type: MarkerType.ArrowClosed, color },
+      label: String(n),
+      labelStyle: { fill: "#dee8fb", fontWeight: 600 },
+      labelBgStyle: { fill: "#1b2636", stroke: "#334258" },
+      labelBgBorderRadius: 5,
+      labelBgPadding: [7, 4],
+    };
+  });
+  return { nodes, edges, shown };
+}
+function Selection({ group, onClose }: { group: Group; onClose: () => void }) {
+  const [index, setIndex] = useState(0);
+  return (
+    <Dialog title="Connection inspector" onClose={onClose}>
+      <h2>{group.label}</h2>
+      <p>
+        {group.detail} · {count(group.events.length)} observations
+      </p>
+      <Field
+        label="Observation"
+        value={String(index)}
+        options={group.events.map(
+          (e, i) =>
+            [String(i), absolute(e.timestamp) + " · " + e.process] as [
+              string,
+              string,
+            ],
+        )}
+        onChange={(v) => setIndex(+v)}
+      />
+      <EventFacts event={group.events[index]} />
+    </Dialog>
+  );
+}
+function MapCanvas({ data }: { data: Page<Telemetry> }) {
+  const { nodes, edges, shown } = useMemo(
+    () => layout(data.items),
+    [data.items],
+  );
+  const [active, select] = useState<Group>();
+  const inspect = (item: Node | Edge) => select(item.data?.item as Group);
+  if (!shown)
+    return <Empty message="No connections observed for these filters" />;
+  return (
+    <>
+      <div className="map-stats">
+        <span>Hosts</span>
+        <span>Processes & containers</span>
+        <span>TCP destinations</span>
+      </div>
+      <div className="network-map">
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          fitView
+          fitViewOptions={{ padding: 0.08, maxZoom: 1.3 }}
+          nodesConnectable={false}
+          nodesDraggable={false}
+          deleteKeyCode={null}
+          minZoom={0.12}
+          maxZoom={3}
+          onNodeClick={(_, n) => inspect(n)}
+          onEdgeClick={(_, e) => inspect(e)}
+          onSelectionChange={({ nodes, edges }) => {
+            if (nodes.length + edges.length === 1)
+              inspect(nodes[0] ?? edges[0]);
+          }}
+        >
+          <Background color="#343f52" gap={20} size={1} />
+          <Controls showInteractive={false} />
+        </ReactFlow>
+      </div>
+      <p className="note">
+        Showing {count(shown)} of {count(data.total)} connections. Limited to
+        the latest 500 records and 12 nodes per column. Select a node or link to
+        inspect its observations.
+      </p>
+      {active && <Selection group={active} onClose={() => select(undefined)} />}
+    </>
+  );
+}
+export default function NetworkMap() {
+  const [q, setQ] = useState("");
+  const [host, setHost] = useState("");
+  const [container, setContainer] = useState("");
+  const params = {
+    q: useDebounced(q),
+    host: useDebounced(host),
+    container: useDebounced(container),
+    limit: 500,
+  };
+  const query = useResource<Page<Telemetry>>("connections", params);
+  return (
+    <>
+      <div className="filter">
+        <SearchBox
+          placeholder="Process, PID or endpoint"
+          value={q}
+          onChange={setQ}
+        />
+        <input
+          aria-label="Host"
+          placeholder="Host"
+          value={host}
+          onChange={(e) => setHost(e.target.value)}
+        />
+        <input
+          aria-label="Container"
+          placeholder="Container ID"
+          value={container}
+          onChange={(e) => setContainer(e.target.value)}
+        />
+      </div>
+      <Panel title="Observed paths">
+        <Result query={query}>
+          {(data) => <MapCanvas key={JSON.stringify(params)} data={data} />}
+        </Result>
+      </Panel>
+    </>
+  );
+}
