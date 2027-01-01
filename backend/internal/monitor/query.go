@@ -65,14 +65,15 @@ func page[T any](q Query, items []T, compare func(a, b T) int) Page[T] {
 	lo := min(q.Offset, n)
 	return Page[T]{items[lo:min(lo+q.Limit, n)], n}
 }
-func compareEvents(a, b Event) int {
-	if ord := cmp.Compare(a.Timestamp, b.Timestamp); ord != 0 {
-		return ord
-	}
-	if ord := cmp.Compare(a.Agent, b.Agent); ord != 0 {
-		return ord
-	}
-	return cmp.Compare(a.ID, b.ID)
+
+// Rank by compact keys so a first-page request copies at most limit events.
+type eventRank struct {
+	key       string
+	timestamp int64
+}
+
+func compareEvents(a, b eventRank) int {
+	return cmp.Or(cmp.Compare(a.timestamp, b.timestamp), cmp.Compare(a.key, b.key))
 }
 
 type processID struct {
@@ -131,25 +132,31 @@ func (s *State) List(view string, q Query, now time.Time) any {
 			return cmp.Or(cmp.Compare(a.Timestamp, b.Timestamp), cmp.Compare(a.ID, b.ID))
 		})
 	default:
-		es := []*Event{}
-		latest := make(map[processID]*Event)
-		for _, e := range s.events.values {
+		ranks := make([]eventRank, 0, len(s.events.values))
+		latest := make(map[processID]eventRank)
+		for key, e := range s.events.values {
 			if view == "connections" && e.Type != "connect" || !q.match(e) {
 				continue
 			}
+			rank := eventRank{key, e.Timestamp}
 			if view == "processes" {
 				k := processID{e.Host, e.PID}
-				if prev := latest[k]; prev == nil || compareEvents(e, *prev) > 0 {
-					latest[k] = &e
+				if prev, ok := latest[k]; !ok || compareEvents(rank, prev) > 0 {
+					latest[k] = rank
 				}
 			} else {
-				es = append(es, &e)
+				ranks = append(ranks, rank)
 			}
 		}
-		for _, e := range latest {
-			es = append(es, e)
+		for _, rank := range latest {
+			ranks = append(ranks, rank)
 		}
-		return page(q, es, func(a, b *Event) int { return compareEvents(*a, *b) })
+		selected := page(q, ranks, compareEvents)
+		events := make([]Event, len(selected.Items))
+		for i, rank := range selected.Items {
+			events[i] = s.events.values[rank.key]
+		}
+		return Page[Event]{events, selected.Total}
 	}
 }
 
