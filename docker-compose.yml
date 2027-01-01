@@ -1,0 +1,76 @@
+x-server: &server
+  image: sentinel:local
+  pull_policy: never
+  read_only: true
+  user: "65532:65532"
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  mem_limit: 768m
+  pids_limit: 128
+  environment:
+    GOMEMLIMIT: 512MiB
+    NO_PROXY: clickhouse,localhost,127.0.0.1
+    no_proxy: clickhouse,localhost,127.0.0.1
+  stop_grace_period: 20s
+
+services:
+  demo:
+    <<: *server
+    profiles: [demo]
+    command: ["-demo", "-http", "0.0.0.0:8090"]
+    ports: ["127.0.0.1:${DEMO_PORT:-8090}:8090"]
+    networks: [simulation]
+
+  sentinel:
+    <<: *server
+    profiles: [lab]
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    command: ["-http", "0.0.0.0:8443", "-grpc", "0.0.0.0:9443",
+              "-secrets", "/run/server", "-allow-http-db", "-clickhouse", "http://clickhouse:8123",
+              "-retention", "${RETENTION_DAYS:-30}"]
+    ports:
+      - "127.0.0.1:${LAB_PORT:-8443}:8443"
+      - "127.0.0.1:${INGEST_PORT:-9443}:9443"
+    volumes:
+      - type: bind
+        source: ./.local/runtime/server
+        target: /run/server
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [dashboard, journal]
+
+  clickhouse:
+    profiles: [lab]
+    image: clickhouse/clickhouse-server:25.8-alpine@sha256:87e0a5b72f5465b18eacca7c76850e7ff551c9795c50e451f5646299e5e24146
+    user: "101:101"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 2g
+    pids_limit: 1024
+    volumes:
+      - journal:/var/lib/clickhouse
+      - type: bind
+        source: ./.local/runtime/users.xml
+        target: /etc/clickhouse-server/users.d/zz-sentinel.xml
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "-", "http://127.0.0.1:8123/ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+      start_period: 10s
+    networks: [journal]
+
+volumes:
+  journal:
+
+networks:
+  simulation:
+  dashboard:
+  journal:
+    internal: true

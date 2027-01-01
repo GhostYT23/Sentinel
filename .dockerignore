@@ -1,0 +1,9 @@
+**
+!LICENSE
+!bin
+bin/*
+!bin/sentinel
+!frontend
+frontend/*
+!frontend/dist
+!frontend/dist/**
