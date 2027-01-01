@@ -1,13 +1,16 @@
 name: Verify
 on:
   push:
-    branches: [main, ci/foundation]
+    branches: [main]
   pull_request:
 permissions:
   contents: read
 concurrency:
   group: verify-${{ github.ref }}
   cancel-in-progress: true
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUSTUP_TOOLCHAIN: "1.101.0"
 jobs:
   backend:
     runs-on: ubuntu-24.04
@@ -18,19 +21,111 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version-file: backend/go.mod
+          go-version: "1.26.12"
           cache-dependency-path: backend/go.sum
       - name: Install Protobuf toolchain
         run: |
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler
-          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11
-          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.1
+          make generate
       - name: Check Go and Protobuf
         working-directory: backend
         run: |
-          ./generate.sh
           go mod verify
           test -z "$(gofmt -l .)"
           go vet ./...
           go test -race -cover ./...
+      - name: Static analysis and reachability scan
+        working-directory: backend
+        run: |
+          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+  agent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang protobuf-compiler
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+      - name: Verify agent and embedded BPF object
+        working-directory: agent
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --locked --release
+      - name: Audit locked Rust dependencies
+        run: |
+          curl -fsSL --retry 3 https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz -o audit.tgz
+          echo 'b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  audit.tgz' | sha256sum -c -
+          tar xzf audit.tgz --strip-components=1 cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit
+          ./cargo-audit audit --file agent/Cargo.lock
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan Git history
+        run: |
+          curl -fsSL --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o gitleaks.tgz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz' | sha256sum -c -
+          tar xzf gitleaks.tgz gitleaks
+          ./gitleaks git --log-opts="--all" --redact
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.26.12"
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.22.3"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build Linux binary, dashboard and runtime image
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang protobuf-compiler
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          make image
+          docker compose --profile demo --profile lab config --quiet
+      - name: Check frontend and install browser
+        working-directory: frontend
+        run: |
+          npm run lint
+          npm test
+          npm audit --audit-level=high
+          npx playwright install --with-deps chromium
+      - name: Exercise the containerized demo
+        run: |
+          docker compose --profile demo up -d demo
+          trap 'docker compose --profile demo down' EXIT
+          curl --retry 15 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8090/api/health
+          npm --prefix frontend run e2e
+      - name: Test authenticated ingestion, persistence and investigation
+        run: tests/integration/check.sh
+      - name: Generate the runtime SBOM and scan the app image
+        run: |
+          curl -fsSL --retry 3 https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o trivy.tgz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tgz' | sha256sum -c -
+          tar xzf trivy.tgz trivy
+          ./trivy image --format cyclonedx --output runtime.cdx.json sentinel:local
+          ./trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 sentinel:local
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: runtime-sbom
+          path: runtime.cdx.json
+          if-no-files-found: error
