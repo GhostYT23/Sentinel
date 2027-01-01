@@ -150,7 +150,8 @@ func (s *State) Publish(ctx context.Context, b *v1.Batch, now time.Time) (uint32
 	} else if len(s.agents) >= MaxAgents {
 		return 0, ErrQuota
 	}
-	c := Change{Agents: []Agent{a}}
+	// Compact normalized events in place. The write index never exceeds the read index.
+	c := Change{Agents: []Agent{a}, Events: ev[:0]}
 	seen := make(map[string]bool, len(ev))
 	pending := make(map[identity]window)
 	for _, e := range ev {
@@ -167,7 +168,10 @@ func (s *State) Publish(ctx context.Context, b *v1.Batch, now time.Time) (uint32
 		}
 		w, ok := pending[id]
 		if !ok {
-			w = append(window(nil), s.windows[id]...)
+			// advance only reslices from the front and appends beyond the
+			// committed length. With the writer slot held, tentative entries
+			// are invisible until apply replays this batch after a durable write.
+			w = s.windows[id]
 		}
 		var count int
 		pending[id], count = w.advance(e.Timestamp)
