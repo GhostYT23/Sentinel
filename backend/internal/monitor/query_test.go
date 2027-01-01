@@ -49,3 +49,32 @@ func TestProcessAndMetrics(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+func TestEventPageMatchesFullSort(t *testing.T) {
+	s, _ := Open(t.Context(), nil, time.Hour)
+	var all []eventRank
+	for i := range 3000 {
+		e := Event{ID: fmt.Sprint(i), Agent: "node", Host: "db", Timestamp: now.UnixMilli() - int64(i%13), PID: uint32(i + 1), Type: "connect"}
+		s.events.put(e.key(), e)
+		all = append(all, eventRank{e.key(), e.Timestamp})
+	}
+	for _, asc := range []bool{false, true} {
+		for _, offset := range []int{0, 1, 100, 800, 2750, 3000, 3100} {
+			for _, limit := range []int{1, 100, 500} {
+				q := Query{Until: now.UnixMilli(), Limit: limit, Offset: offset, Asc: asc}
+				want := page(q, all, compareEvents)
+				for _, view := range []string{"events", "connections", "processes"} {
+					got := s.List(view, q, now).(Page[Event])
+					if got.Total != len(all) || len(got.Items) != len(want.Items) {
+						t.Fatalf("%s offset %d limit %d: total %d length %d", view, offset, limit, got.Total, len(got.Items))
+					}
+					for i, e := range got.Items {
+						if e.key() != want.Items[i].key {
+							t.Fatalf("%s offset %d limit %d asc %v: got %s want %s", view, offset, limit, asc, e.key(), want.Items[i].key)
+						}
+					}
+				}
+			}
+		}
+	}
+}

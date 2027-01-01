@@ -48,3 +48,14 @@ Follow the [QEMU recipe](../docs/agent.md#reproduce-the-kernel-check) with a deb
 One run measured 16.19 seconds before attachment and 19.14 seconds after. The agent accumulated 1,487 guest CPU ticks over the second series and one extra second of drain time. Post-workload RSS and high-water RSS were both 19,700 KiB. At shutdown the dispatcher reported 239 observed, 239 transmitted, zero dropped and zero queued over 42 seconds of uptime. This includes setup and measurement processes. An initial RPC deadline expired, then delivery recovered. CapEff was zero after attachment.
 
 The emulated debug result is sensitive to guest scheduling and host contention. It cannot estimate a native host overhead percentage. No throughput claim is made for durable ingestion, database growth or kernel-to-browser tail latency. Those need repeated native measurements with externally counted events and controlled storage.
+
+## First page at full capacity
+
+Run `go test ./internal/monitor -run TestEventPageMatchesFullSort -bench BenchmarkEventPage -benchmem -count 3` from backend. For the original revision, omit the regression test or use `-run '^$'`. This measures a 100-row page from 50,000 in-memory events, excluding HTTP, serialization and storage.
+
+| Selection | Milliseconds per call, three runs | Allocated bytes per call |
+| --- | --- | --- |
+| Full sort at 13ac5d2 | 31.71 · 36.83 · 31.46 | 1,224,736–1,224,739 |
+| Bounded heap | 7.69 · 13.43 · 7.81 | 23,200 |
+
+Both versions scan all matching keys to report an exact total. For pages ending within the first 1,024 results the heap retains only the best offset plus limit entries. Deeper pages still use a full sort. The regression compares both directions and checks ties, empty pages and the fallback against a complete sort. Timing varied with concurrent work on the shared runner. Allocated bytes fell by about 98.1% for this workload.

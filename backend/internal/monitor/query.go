@@ -76,6 +76,68 @@ func compareEvents(a, b eventRank) int {
 	return cmp.Or(cmp.Compare(a.timestamp, b.timestamp), cmp.Compare(a.key, b.key))
 }
 
+// For shallow pages keep only the best offset+limit ranks. The heap root is
+// the last qualifying rank, so most candidates need one comparison. For
+// deep pages a single full sort is simpler and avoids a second large heap.
+type ranking struct {
+	rows        []eventRank
+	keep, total int
+	asc         bool
+}
+
+func newRanking(q Query, available int) ranking {
+	k := q.Offset + q.Limit
+	if k > 1024 || k >= available {
+		return ranking{rows: make([]eventRank, 0, available)}
+	}
+	return ranking{rows: make([]eventRank, 0, k), keep: k, asc: q.Asc}
+}
+
+func (r *ranking) before(a, b eventRank) bool {
+	if r.asc {
+		return compareEvents(a, b) < 0
+	}
+	return compareEvents(a, b) > 0
+}
+
+func (r *ranking) add(rank eventRank) {
+	r.total++
+	if r.keep == 0 {
+		r.rows = append(r.rows, rank)
+		return
+	}
+	if len(r.rows) < r.keep {
+		i := len(r.rows)
+		r.rows = append(r.rows, rank)
+		for i > 0 {
+			parent := (i - 1) / 2
+			if !r.before(r.rows[parent], rank) {
+				break
+			}
+			r.rows[i] = r.rows[parent]
+			i = parent
+		}
+		r.rows[i] = rank
+		return
+	}
+	if !r.before(rank, r.rows[0]) {
+		return
+	}
+	i := 0
+	for 2*i+1 < len(r.rows) {
+		child := 2*i + 1
+		if child+1 < len(r.rows) && r.before(r.rows[child], r.rows[child+1]) {
+			child++
+		}
+		if !r.before(rank, r.rows[child]) {
+			break
+		}
+		r.rows[i] = r.rows[child]
+		i = child
+	}
+	r.rows[i] = rank
+}
+
 type processID struct {
 	host string
 	pid  uint32
@@ -132,7 +194,7 @@ func (s *State) List(view string, q Query, now time.Time) any {
 			return cmp.Or(cmp.Compare(a.Timestamp, b.Timestamp), cmp.Compare(a.ID, b.ID))
 		})
 	default:
-		ranks := make([]eventRank, 0, len(s.events.values))
+		ranks := newRanking(q, len(s.events.values))
 		latest := make(map[processID]eventRank)
 		for key, e := range s.events.values {
 			if view == "connections" && e.Type != "connect" || !q.match(e) {
@@ -145,18 +207,18 @@ func (s *State) List(view string, q Query, now time.Time) any {
 					latest[k] = rank
 				}
 			} else {
-				ranks = append(ranks, rank)
+				ranks.add(rank)
 			}
 		}
 		for _, rank := range latest {
-			ranks = append(ranks, rank)
+			ranks.add(rank)
 		}
-		selected := page(q, ranks, compareEvents)
+		selected := page(q, ranks.rows, compareEvents)
 		events := make([]Event, len(selected.Items))
 		for i, rank := range selected.Items {
 			events[i] = s.events.values[rank.key]
 		}
-		return Page[Event]{events, selected.Total}
+		return Page[Event]{events, ranks.total}
 	}
 }
 
