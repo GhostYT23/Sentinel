@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -27,6 +28,7 @@ import (
 )
 
 type config struct {
+	allowHTTPDB                                   bool
 	simulated                                     bool
 	http, grpc, static, secrets, clickhouse, user string
 	days                                          int
@@ -43,6 +45,7 @@ func main() {
 	flag.StringVar(&c.clickhouse, "clickhouse", "http://127.0.0.1:8123", "private ClickHouse HTTP(S) endpoint")
 	flag.StringVar(&c.user, "db-user", "sentinel", "ClickHouse user")
 	flag.IntVar(&c.days, "retention", 30, "telemetry retention in days (1–365)")
+	flag.BoolVar(&c.allowHTTPDB, "allow-http-db", false, "allow unencrypted ClickHouse on an isolated development network")
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -111,6 +114,17 @@ func simulate(ctx context.Context, s *monitor.State) error {
 	return nil
 }
 
+func validEndpoint(endpoint string, allowHTTP bool) bool {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	return u.Scheme == "http" && (allowHTTP || net.ParseIP(u.Hostname()).IsLoopback() || u.Hostname() == "localhost")
+}
+
 func run(ctx context.Context, c config) error {
 	if c.days < 1 || c.days > 365 {
 		return errors.New("retention must be 1–365 days")
@@ -120,6 +134,9 @@ func run(ctx context.Context, c config) error {
 	var db monitor.Journal
 	var err error
 	if !c.simulated {
+		if !validEndpoint(c.clickhouse, c.allowHTTPDB) {
+			return errors.New("invalid ClickHouse endpoint: use HTTPS outside loopback and supply credentials separately")
+		}
 		if certs, err = readCredentials(c.secrets); err != nil {
 			return err
 		}
