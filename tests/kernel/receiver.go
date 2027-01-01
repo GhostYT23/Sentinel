@@ -20,8 +20,9 @@ import (
 
 type sink struct {
 	v1.UnimplementedIngestServer
-	mu   sync.Mutex
-	seen map[uint32]int
+	mu    sync.Mutex
+	ready sync.Once
+	seen  map[uint32]int
 }
 
 func (s *sink) Publish(ctx context.Context, b *v1.Batch) (*v1.Receipt, error) {
@@ -30,6 +31,11 @@ func (s *sink) Publish(ctx context.Context, b *v1.Batch) (*v1.Receipt, error) {
 	if b.Agent != "node-1" || b.Host != "lab.local" || leaf.Subject.CommonName != b.Agent || leaf.VerifyHostname(b.Host) != nil {
 		log.Fatal("unexpected agent")
 	}
+	s.ready.Do(func() {
+		if err := os.WriteFile("/ready", nil, 0600); err != nil {
+			log.Fatal(err)
+		}
+	})
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, e := range b.Events {
@@ -39,7 +45,9 @@ func (s *sink) Publish(ctx context.Context, b *v1.Batch) (*v1.Receipt, error) {
 		fmt.Println("observed", e.Type, e.Pid, e.Process, e.Dst, e.Dport)
 		switch e.Type {
 		case "exec":
-			s.seen[e.Pid] |= 1
+			if e.GetPpid() == 1 {
+				s.seen[e.Pid] |= 1
+			}
 		case "connect":
 			if e.Dst == "127.0.0.1" && e.Dport == 18765 && e.Protocol == "tcp" {
 				s.seen[e.Pid] |= 2
@@ -48,6 +56,7 @@ func (s *sink) Publish(ctx context.Context, b *v1.Batch) (*v1.Receipt, error) {
 			s.seen[e.Pid] |= 4
 		}
 		if s.seen[e.Pid] == 7 {
+			s.seen[e.Pid] = 8
 			fmt.Println("KERNEL_TEST_OK", e.Pid)
 		}
 	}

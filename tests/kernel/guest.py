@@ -65,8 +65,9 @@ with tempfile.TemporaryDirectory() as work:
          "-display", "none", "-serial", "stdio", "-nic", "none",
          "-kernel", args.kernel, "-initrd", archive,
          "-append", "console=ttyS0 quiet panic=1"],
-        check=True, timeout=180, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        check=True, timeout=300, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     )
     print(result.stdout.decode(errors="replace"))
-    if not all(token in result.stdout for token in (b"KERNEL_TEST_OK", b"SHUTDOWN_OK")):
+    pids = set(re.findall(rb"KERNEL_TEST_OK (\d+)", result.stdout))
+    if len(pids) != 3 or b"SHUTDOWN_OK" not in result.stdout:
         raise SystemExit("Missing correlated telemetry or clean shutdown")

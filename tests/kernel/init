@@ -10,16 +10,41 @@ ip link set lo up
 uname -r
 export SENTINEL_AGENT=node-1 SENTINEL_HOST=lab.local SENTINEL_ENDPOINT=https://127.0.0.1:9443
 export SENTINEL_CA=/ca.crt SENTINEL_CERT=/agent.crt SENTINEL_KEY=/agent.key
+# Paired smoke workload. Read uptime with shell builtins to avoid spawning
+# timing subprocesses. The guest has no external interfaces.
+workload() {
+  count=0
+  read -r start _ < /proc/uptime
+  while [ "$count" -lt 100 ]; do
+    /bin/true
+    count=$((count+1))
+  done
+  read -r end _ < /proc/uptime
+  echo "EXEC_100 $1 $start $end"
+}
 /receiver &
 /sentinel-agent --check || { cat /sys/kernel/tracing/events/sock/inet_sock_set_state/format; poweroff -f; }
+workload baseline
 /sentinel-agent &
 agent=$!
-sleep 4
+attempts=0
+while [ ! -e /ready ] && [ "$attempts" -lt 40 ]; do
+  sleep 1
+  attempts=$((attempts+1))
+done
+[ -e /ready ] || { echo "No authenticated heartbeat"; poweroff -f; }
 for n in 1 2 3; do
   # The connection should be refused. We observe intent, not success.
   /bin/wget -q -O /dev/null http://127.0.0.1:18765/ || true
   sleep 2
 done
+read -r before < /proc/"$agent"/stat
+workload monitored
+sleep 1
+read -r after < /proc/"$agent"/stat
+echo "$before" | awk '{print "CPU_BEFORE_TICKS", $14+$15}'
+echo "$after" | awk '{print "CPU_AFTER_TICKS", $14+$15}'
+grep -E 'VmRSS|VmHWM|CapEff' /proc/"$agent"/status
 kill -TERM "$agent"
 wait "$agent" && echo SHUTDOWN_OK
 poweroff -f
