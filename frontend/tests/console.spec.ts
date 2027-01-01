@@ -1,0 +1,188 @@
+import { test, expect } from "@playwright/test";
+test.beforeEach(async ({ request, page }) => {
+  const resp = await request.get("/api/session");
+  expect(await resp.json()).toMatchObject({ demo: true, role: "admin" });
+  page.on("pageerror", (err) => {
+    throw err;
+  });
+});
+test("overview and evidence navigation", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText("Simulated telemetry")).toBeVisible();
+  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: /Connection and process/ }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Event explorer" }).click();
+  await page.getByLabel("Event type").selectOption("connect");
+  await page.getByLabel("Host", { exact: true }).selectOption("edge-01");
+  await page.getByRole("searchbox").fill("nginx");
+  await expect(page.locator("tbody tr").first()).toContainText("nginx");
+  await page.getByRole("button", { name: "Pause" }).click();
+  await page.getByRole("button", { name: "Show UTC" }).click();
+  await expect(page.locator("tbody tr").first()).toContainText("UTC");
+  await page.locator("tbody button").first().click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toContainText("Destination");
+  await expect(sheet).toContainText("edge-01");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.locator(".pager")).toContainText("31–60");
+  await page.getByRole("searchbox").fill("no-such-process");
+  await expect(page.getByText("No records in this time range")).toBeVisible();
+  await page.getByRole("link", { name: "Processes", exact: true }).click();
+  await page.getByRole("button", { name: "Process tree" }).click();
+  await page
+    .getByRole("button", { name: "worker", exact: true })
+    .first()
+    .click();
+  await expect(sheet.locator(".activity")).toContainText("worker");
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Agents", exact: true }).click();
+  await page.getByRole("button", { name: "api-01" }).click();
+  await expect(sheet).toContainText("Capabilities");
+  await expect(sheet).toContainText("connect");
+});
+test("topology groups observed paths with selectable nodes, links and filters", async ({
+  page,
+}) => {
+  await page.goto("/#topology");
+  await expect(page.locator(".network-node b").first()).toHaveCSS(
+    "color",
+    "rgb(231, 237, 245)",
+  );
+  await page.locator(".react-flow__node").filter({ hasText: "nginx" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toContainText("nginx");
+  await sheet.getByLabel("Observation").selectOption("1");
+  await page.keyboard.press("Escape");
+  await page.locator(".react-flow__edge-textbg").first().click();
+  await expect(sheet).toContainText("Observed path");
+  await page.keyboard.press("Escape");
+  await page.locator(".react-flow__controls-zoomin").click();
+  await page.locator(".react-flow__controls-fitview").click();
+  await page.getByRole("searchbox").fill("nginx");
+  await expect(
+    page.locator(".network-node").filter({ hasText: "worker" }),
+  ).toHaveCount(0);
+  await expect(
+    page.locator(".network-node").filter({ hasText: "nginx" }),
+  ).toHaveCount(1);
+  await page.getByLabel("Time range").selectOption("900000");
+  await expect(
+    page.locator(".network-node").filter({ hasText: "worker" }),
+  ).toHaveCount(1);
+});
+test("review and acknowledge an observation in a fresh demo", async ({
+  page,
+}) => {
+  await page.goto("/#security");
+  await page.getByLabel("Status", { exact: true }).selectOption("open");
+  await page.getByLabel("Severity", { exact: true }).selectOption("high");
+  await expect(page.locator("tbody .severity").first()).toHaveText("high");
+  await page.getByLabel("Severity", { exact: true }).selectOption("");
+  await page.locator("tbody button").first().click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toContainText("Investigation timeline");
+  await expect(sheet.locator(".activity")).toBeVisible();
+  const response = page.waitForResponse((r) => r.url().endsWith("/ack"));
+  await sheet.getByRole("button", { name: "Acknowledge" }).click();
+  expect((await response).ok()).toBe(true);
+  await expect(sheet).toHaveCount(0);
+  await page.getByLabel("Status", { exact: true }).selectOption("acknowledged");
+  await expect(page.locator("tbody tr").first()).toContainText("acknowledged");
+});
+test("rule validation, versioning and disabling", async ({ page }) => {
+  const name = "Test policy " + Date.now();
+  await page.goto("/#rules");
+  await page.getByRole("button", { name: "New rule" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Rule ID").fill(name.replaceAll(" ", "-"));
+  await sheet.getByLabel("Name", { exact: true }).fill(name);
+  await sheet.getByLabel("Destination IP").fill("invalid");
+  for (const field of [
+    "Description",
+    "Rationale",
+    "Known false positives",
+    "Recommended investigation",
+  ])
+    await sheet.getByLabel(field).fill("Local demo observation");
+  await sheet.getByRole("button", { name: "Save rule" }).click();
+  await expect(sheet.getByRole("alert")).toContainText(/invalid/i);
+  await sheet.getByLabel("Destination IP").fill("192.0.2.99");
+  await sheet.getByRole("button", { name: "Save rule" }).click();
+  const row = page.locator("tbody tr").filter({ hasText: name });
+  await expect(row).toContainText("v1");
+  await row.getByRole("button").click();
+  await sheet.getByLabel("Enabled").uncheck();
+  await sheet.getByRole("button", { name: "Save rule" }).click();
+  await expect(row).toContainText("v2");
+  await expect(row).toContainText("Disabled");
+});
+test("small screens keep navigation and filters accessible", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByText("Simulated demo")).toBeVisible();
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("link", { name: "Event explorer" }).click();
+  await expect(page.locator("tbody tr").first()).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.goto("/#topology");
+  await page.getByLabel("Inspect path").selectOption("0");
+  await expect(page.getByRole("dialog")).toContainText("Observed path");
+  await page.keyboard.press("Escape");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});
+test("anonymous, invalid login and read-only states", async ({ page }) => {
+  await page.route("**/api/session", (r) =>
+    r.request().method() === "POST"
+      ? r.fulfill({ status: 401, json: { error: "invalid token" } })
+      : r.fulfill({ json: { demo: false, role: "anonymous" } }),
+  );
+  await page.goto("/");
+  await page.getByLabel("Access token").fill("invalid");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("alert")).toHaveText("invalid token");
+  await expect(page.getByLabel("Access token")).toHaveValue("");
+  await page.route("**/api/session", (r) =>
+    r.fulfill({ json: { demo: false, role: "viewer" } }),
+  );
+  await page.goto("/#rules");
+  await page.reload();
+  await expect(page.locator("tbody tr").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "New rule" })).toHaveCount(0);
+  await page.locator("tbody button").first().click();
+  await expect(page.getByLabel("Enabled")).toBeDisabled();
+});
+test("recovers after API and stream failures, renders telemetry as text", async ({
+  page,
+}) => {
+  await page.route("**/api/stream", (r) => r.fulfill({ status: 503 }), {
+    times: 1,
+  });
+  await page.route("**/api/events?*", (r) =>
+    r.fulfill({ status: 503, json: { error: "storage unavailable" } }),
+  );
+  await page.goto("/#events");
+  await expect(page.getByText("Reconnecting")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("storage unavailable");
+  await page.unroute("**/api/events?*");
+  const value = "<b>untrusted</b>";
+  await page.route("**/api/events?*", async (r) => {
+    const response = await r.fetch();
+    const json = await response.json();
+    json.items[0].process = value;
+    await r.fulfill({ response, json });
+  });
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("button", { name: value })).toBeVisible();
+  await expect(page.locator("tbody b")).toHaveCount(0);
+  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+});
