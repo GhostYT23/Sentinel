@@ -22,8 +22,33 @@ workload() {
   read -r end _ < /proc/uptime
   echo "EXEC_100 $1 $start $end"
 }
-/receiver &
+if [ -x /receiver ]; then
+  /receiver &
+else
+  if [ -f /e1000.ko ]; then insmod /e1000.ko || poweroff -f; fi
+  ip link set eth0 up || poweroff -f
+  ip addr add 10.0.2.15/24 dev eth0 || poweroff -f
+  ip addr add 203.0.113.42/32 dev lo || poweroff -f
+  export SENTINEL_ENDPOINT=https://localhost:19444
+fi
 /sentinel-agent --check || { cat /sys/kernel/tracing/events/sock/inet_sock_set_state/format; poweroff -f; }
+if [ ! -x /receiver ]; then
+  /sentinel-agent 2>/agent.log &
+  agent=$!
+  for n in $(seq 1 50); do
+    grep -q '"connected":true' /agent.log && break
+    kill -0 "$agent" || break
+    sleep 1
+  done
+  grep -q '"connected":true' /agent.log || { cat /agent.log; poweroff -f; }
+  /bin/wget -T 3 -q -O /dev/null http://203.0.113.42:18765/ || true
+  sleep 2
+  grep CapEff /proc/"$agent"/status
+  kill -TERM "$agent"
+  wait "$agent" && echo SHUTDOWN_OK
+  cat /agent.log
+  poweroff -f
+fi
 workload baseline
 /sentinel-agent &
 agent=$!

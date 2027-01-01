@@ -40,4 +40,4 @@ The agent bounds and normalizes task names. The backend validates even authentic
 Measure durable write latency, merge pressure, ring losses and recovery time first. Batch small inserts across agents if journal pressure dominates. Partition by stable agent identity if serialization dominates. Move cold queries to a budgeted historical read path. Retain one owner for each ordering boundary and test replay under partial failures before introducing replicas.
 
 **Which claims would you avoid?**  
-No complete host inventory, malware verdict, packet capture, successful-handshake inference, indefinite history, tenant isolation or native overhead estimate follows from these tests. The strongest evidence is a real guest probe test plus a separate test of Rust delivery through storage and a browser.
+No complete host inventory, malware verdict, packet capture, successful-handshake inference, indefinite history, tenant isolation or native overhead estimate follows from these tests. The [integrated test](agent.md#kernel-to-browser-test) follows one guest process through the real sensor, storage and browser. The guest uses software emulation and a single kernel version.

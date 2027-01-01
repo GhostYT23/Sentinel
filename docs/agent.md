@@ -70,3 +70,21 @@ python3 tests/kernel/guest.py /path/to/vmlinuz agent/target/debug/sentinel-agent
 ```
 
 Use only trusted binaries because the harness invokes ldd. It builds an ephemeral initramfs with short-lived lab certificates, the agent and a loopback-only Go mTLS test receiver. The guest mounts tracefs and attempts a connection to a deliberately closed loopback port. A connection refusal is expected. Passing requires the correlated events and successful termination. The guest has no external network or host disk mount.
+
+## Kernel to browser test
+
+This variant sends the guest sensor's own batches to the real Go ingestion listener. Use a disposable Linux x86-64 test machine with the dependencies above, QEMU user networking with guest forwarding, a kernel with the Intel e1000 driver, Docker and Chromium. Run from a trusted checkout. If e1000 is built in, omit E1000_MODULE. Otherwise provide the matching uncompressed or xz-compressed kernel module.
+
+```sh
+make build
+(cd agent && cargo build --locked)
+(cd frontend && npx playwright install chromium)
+KERNEL_IMAGE=/path/to/vmlinuz E1000_MODULE=/path/to/e1000.ko.xz \
+  BUSYBOX=/usr/bin/busybox tests/integration/check.sh
+```
+
+By default the harness runs a disposable pinned ClickHouse container. Alternatively set CLICKHOUSE_BIN to the absolute path of a trusted ClickHouse 25.8 binary. This runs a temporary instance on 127.0.0.1:18123 with an isolated data directory. Use a non-root account. The application uses loopback ports 18443 and 19444. CHROMIUM_PATH can select a local browser.
+
+The guest receives the temporary agent identity and public CA only. QEMU restricts networking to an explicit TCP forward from 10.0.2.100:19444 to the host ingestion listener. Each connection starts a byte relay. The guest maps localhost to the forwarded address to match the server certificate. The destination 203.0.113.42 is assigned to guest loopback. A refused wget attempt there exercises the default destination policy without contacting an external system.
+
+After the guest shuts down, the harness restarts Go and uses Chromium to check the stored parent, PID, exec, TCP attempt, exit and sensor counters. An administrator acknowledges the detection. A second restart verifies the same evidence and persisted acknowledgment as a viewer. The original loopback guest test and deterministic Rust producer remain available independently.

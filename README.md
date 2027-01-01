@@ -78,9 +78,10 @@ The lab starts the HTTPS console at [127.0.0.1:8443](https://127.0.0.1:8443), th
 | `npm --prefix frontend run e2e` | Eight browser workflows against a **fresh** running demo. Install Chromium with `cd frontend && npx playwright install chromium` first |
 | `tests/integration/check.sh` | Test-only Rust producer → mTLS → Go → ClickHouse → restart → browser acknowledgment → restart → viewer. Requires a built console, Docker, Chromium and the Rust toolchain |
 | [Guest test](docs/agent.md#reproduce-the-kernel-check) | Actual probes, parent and process attribution, TCP initiation, mTLS delivery and shutdown in isolated Linux |
+| [Kernel to browser](docs/agent.md#kernel-to-browser-test) | Real eBPF events from a restricted guest through mTLS, ClickHouse, two service restarts and Chromium |
 | [Benchmarks](benchmarks/README.md) | Reproduction commands, allocation profiles, latency samples and measurement limits |
 
-The [verification ledger](docs/verification.md) separates guest evidence from the storage and browser test. The [CI workflow](https://github.com/GhostYT23/Sentinel/actions/workflows/verify.yml) runs on pull requests and pushes to main.
+The [verification ledger](docs/verification.md) records the tested kernel, database and browser paths. The [CI workflow](https://github.com/GhostYT23/Sentinel/actions/workflows/verify.yml) runs on pull requests and pushes to main.
 
 ## Security and limits
 

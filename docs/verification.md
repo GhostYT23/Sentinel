@@ -1,6 +1,12 @@
-# Verification ledger · 0.1.0-beta.1
+# Verification ledger
 
-The sensor and the durable pipeline were tested separately. The [Actions history](https://github.com/GhostYT23/Sentinel/actions/workflows/verify.yml?query=branch%3Amain) records results per revision. Check the tagged commit before installing.
+## Main after beta.1
+
+The [kernel-to-browser harness](agent.md#kernel-to-browser-test) passed with Debian Linux 6.12.117 in QEMU TCG, the actual Rust sensor, Go, a standalone ClickHouse 25.8.33.6 instance and Chromium. A local connection refusal triggered the destination policy. One run recorded 21 events, all transmitted with zero dropped. PID 160 linked the wget exec, TCP attempt and exit. After Go restarted, the browser checked the counters and administrator acknowledgment. After a second restart, a viewer saw the persisted decision. This validates the guest path on one kernel. Native host overhead and systemd remain untested.
+
+## Tagged 0.1.0-beta.1
+
+At release time the sensor and durable pipeline were tested separately. The [Actions history](https://github.com/GhostYT23/Sentinel/actions/workflows/verify.yml?query=branch%3Amain) records results per revision. Check the tagged commit before installing.
 
 | Area | Evidence | Assessment |
 | --- | --- | --- |
