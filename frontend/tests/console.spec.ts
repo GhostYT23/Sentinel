@@ -186,3 +186,26 @@ test("recovers after API and stream failures, renders telemetry as text", async 
   await expect(page.locator("tbody b")).toHaveCount(0);
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
 });
+
+test("pause waits for search and container filters to settle", async ({
+  page,
+}) => {
+  const now = Date.now();
+  await page.clock.install({ time: new Date(now - 60000) });
+  await page.goto("/#events");
+  const pause = page.getByRole("button", { name: "Pause" });
+  await expect(pause).toBeEnabled();
+  await page.clock.pauseAt(new Date(now));
+  await page.getByRole("searchbox").fill("nginx");
+  await expect(pause).toBeDisabled();
+  await page.clock.resume();
+  await expect(pause).toBeEnabled();
+  await page.clock.pauseAt(new Date(now + 60000));
+  await page.getByLabel("Container", { exact: true }).fill("ingress");
+  await expect(pause).toBeDisabled();
+  await page.clock.resume();
+  await pause.click();
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+  await expect(page.locator("tbody tr").first()).toContainText("nginx");
+  await expect(page.locator("tbody tr").first()).toContainText("ingress");
+});

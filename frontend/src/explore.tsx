@@ -164,11 +164,16 @@ function Explorer({ processes = false }: { processes?: boolean }) {
   const [relative, setRelative] = useState(true);
   const [frozen, freeze] = useState<Page<Telemetry>>();
   const size = tree ? 500 : 30;
+  // Pausing an old page just before the query key changes would disable
+  // fetching the new key and leave the timeline stuck in its loading state.
+  const search = useDebounced(q);
+  const scope = useDebounced(container);
+  const filtersPending = q.trim() !== search || container.trim() !== scope;
   const query = useResource<Page<Telemetry>>(
     processes ? "processes" : "events",
     {
-      q: useDebounced(q),
-      container: useDebounced(container),
+      q: search,
+      container: scope,
       host,
       type,
       sort,
@@ -238,7 +243,7 @@ function Explorer({ processes = false }: { processes?: boolean }) {
         ) : (
           <button
             aria-pressed={!!frozen}
-            disabled={!frozen && !query.data}
+            disabled={!frozen && (filtersPending || !query.data)}
             onClick={() => freeze(frozen ? undefined : query.data)}
           >
             {frozen ? (
