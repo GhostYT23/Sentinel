@@ -44,7 +44,7 @@ services:
 
   clickhouse:
     profiles: [lab]
-    image: clickhouse/clickhouse-server:25.8-alpine@sha256:87e0a5b72f5465b18eacca7c76850e7ff551c9795c50e451f5646299e5e24146
+    image: clickhouse/clickhouse-server:26.9-alpine@sha256:c1bc487ef2fbadd014ab3e35457538aafc2816522c1b8a501c2a8fc41e34d588
     user: "101:101"
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
