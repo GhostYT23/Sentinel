@@ -22,15 +22,28 @@ struct map_def SEC("maps") CREATORS = { LRU_HASH, 4, 4, 65536, 0 };
 // Mapped by the sensor, which cannot make map syscalls after dropping capabilities.
 struct map_def SEC("maps") LOST = { ARRAY, 4, 8, 1, MMAPABLE };
 
-enum { EXEC = 1, EXIT = 2, CONNECT = 3 };
+enum { EXEC = 1, EXIT = 2, CONNECT = 3, ESTABLISHED = 4, CLOSED = 5 };
 struct event {
-    u64 boot_ns, cgroup;
+    u64 boot_ns, cgroup, attempt_ns;
     u32 pid, creator;
     u8 comm[16];
     u32 src[4], dst[4];
     u16 sport, dport, family, kind;
 };
-_Static_assert(sizeof(struct event) == 80, "record ABI mismatch");
+_Static_assert(sizeof(struct event) == 88, "record ABI mismatch");
+
+// Unsettled attempts by kernel socket address, which no record contains.
+struct map_def SEC("maps") PENDING = { LRU_HASH, 8, sizeof(struct event), 16384, 0 };
+
+static __attribute__((always_inline)) int submit(struct event *e) {
+    if (output(&EVENTS, e, sizeof(*e), 0)) {
+        u32 index = 0;
+        u64 *count = lookup(&LOST, &index);
+        if (count)
+            __sync_fetch_and_add(count, 1);
+    }
+    return 0;
+}
 
 static __attribute__((always_inline)) int emit(struct event *e) {
     // Always use the leader key, including connections initiated by a thread.
@@ -39,14 +52,10 @@ static __attribute__((always_inline)) int emit(struct event *e) {
         e->creator = *creator;
     e->boot_ns = boot_ns();
     e->cgroup = current_cgroup();
+    if (e->kind == CONNECT)
+        e->attempt_ns = e->boot_ns;
     current_comm(e->comm, sizeof(e->comm));
-    if (output(&EVENTS, e, sizeof(*e), 0)) {
-        u32 index = 0;
-        u64 *count = lookup(&LOST, &index);
-        if (count)
-            __sync_fetch_and_add(count, 1);
-    }
-    return 0;
+    return submit(e);
 }
 
 // sched_process_fork also fires for new threads. Retain the creating TGID,
@@ -90,11 +99,33 @@ struct state {
     u32 src, dst, src6[4], dst6[4];
 };
 
+// Later transitions can run in softirq context on top of an unrelated task, so the
+// outcome repeats the identity saved with the attempt and never reads the current one.
+static __attribute__((always_inline)) int settle(u64 socket, u16 sport, u16 kind) {
+    struct event *attempt = lookup(&PENDING, &socket);
+    if (!attempt)
+        return 0;
+    struct event e = *attempt;
+    remove_key(&PENDING, &socket);
+    e.boot_ns = boot_ns();
+    e.kind = kind;
+    // Usually assigned after SYN_SENT, and already released by some closes.
+    if (sport)
+        e.sport = sport;
+    return submit(&e);
+}
+
 SEC("tracepoint/sock/inet_sock_set_state")
 int on_state(struct state *ctx) {
-    // SYN_SENT runs in the initiating task. Later transitions can execute in
-    // unrelated softirq context and must not be assigned to that current PID.
-    if (ctx->protocol != 6 || ctx->newstate != 2)
+    if (ctx->protocol != 6)
+        return 0;
+    u64 socket = ctx->socket;
+    if (ctx->newstate == 1)
+        return settle(socket, ctx->sport, ESTABLISHED);
+    if (ctx->newstate == 7)
+        return settle(socket, ctx->sport, CLOSED);
+    // SYN_SENT runs in the initiating task.
+    if (ctx->newstate != 2)
         return 0;
     struct event e = { .kind = CONNECT, .pid = current_ids() >> 32,
                        .family = ctx->family, .sport = ctx->sport, .dport = ctx->dport };
@@ -107,7 +138,9 @@ int on_state(struct state *ctx) {
     } else {
         return 0;
     }
-    return emit(&e);
+    emit(&e);
+    update(&PENDING, &socket, &e, 0);
+    return 0;
 }
 
 char LICENSE[] SEC("license") = "MIT-NC";

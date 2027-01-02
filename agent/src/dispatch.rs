@@ -110,6 +110,7 @@ async fn deliver_with(
             "creator".into(),
             "tcp4".into(),
             "tcp6".into(),
+            "tcp-outcome".into(),
         ],
         capacity: config.capacity as u32,
         ..Default::default()
@@ -286,7 +287,7 @@ mod tests {
             })
             .await
             .unwrap();
-            assert_eq!(&sent[5..], expected);
+            assert_eq!(&sent[6..], expected);
         }
     }
 

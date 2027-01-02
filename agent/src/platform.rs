@@ -10,7 +10,8 @@ pub const HOOKS: [(&str, &str, &str); 4] = [
 ];
 
 // Only data fields read directly by ebpf/events.c are layout-sensitive.
-const SOCKET_FIELDS: [(&str, usize, usize); 9] = [
+const SOCKET_FIELDS: [(&str, usize, usize); 10] = [
+    ("skaddr", 8, 8),
     ("newstate", 20, 4),
     ("sport", 24, 2),
     ("dport", 26, 2),

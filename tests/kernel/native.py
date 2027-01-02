@@ -148,16 +148,25 @@ def run(agent, work, docker):
               f"capabilities retained after attachment: {held}")
         print("OK: bounded to CAP_BPF and CAP_PERFMON, CapEff zero after attachment")
 
-        # Bound but not listening: a port on which every attempt is refused.
-        with socket.socket() as closed:
-            closed.bind(("127.0.0.1", 0))
-            port = closed.getsockname()[1]
-            code = f"import socket; socket.socket().connect_ex(('127.0.0.1', {port}))"
+        loopback = ("127.0.0.1", 0)
+        with (socket.socket() as closed,
+              socket.create_server(loopback) as listening,
+              socket.create_server(loopback, backlog=0) as full,
+              socket.create_connection(full.getsockname())):
+            # Bound but not listening: a port on which every attempt is refused.
+            closed.bind(loopback)
+            port, open_port, silent_port = (s.getsockname()[1] for s in (closed, listening, full))
 
-            def connect(cgroup=None):
+            def launch(port, cgroup=None):
+                code = ("import socket; s = socket.socket(); "
+                        "s.setsockopt(socket.IPPROTO_TCP, socket.TCP_SYNCNT, 1); "
+                        f"s.connect_ex(('127.0.0.1', {port}))")
                 # Joining before exec puts every record of the client in the cgroup.
                 join = cgroup and (lambda: (cgroup / "cgroup.procs").write_text("0"))
-                client = subprocess.Popen([sys.executable, "-c", code], preexec_fn=join)
+                return subprocess.Popen([sys.executable, "-c", code], preexec_fn=join)
+
+            def connect(port, cgroup=None):
+                client = launch(port, cgroup)
                 check(client.wait(timeout=10) == 0, "client process failed")
                 return client.pid
 
@@ -165,12 +174,17 @@ def run(agent, work, docker):
                 return [e for e in records(events, "event") if e.get("pid") == pid]
 
             def complete(pids):
-                wait_for(lambda: all({"exec", "connect", "exit"} <= {e["type"] for e in observed(pid)}
-                                     for pid in pids),
-                         f"exec, connect and exit of PIDs {pids}", processes)
+                wait_for(lambda: all({"exec", "connect", "outcome", "exit"}
+                                     <= {e["type"] for e in observed(pid)} for pid in pids),
+                         f"exec, connect, outcome and exit of PIDs {pids}", processes)
 
-            clients = {connect(): "" for _ in range(3)}
-            check(len(clients) == 3, f"client PIDs are not distinct: {clients}")
+            # The accept queue is full, so the kernel drops each SYN. A timer closes
+            # the socket later, in the context of whatever task is then running.
+            silent = launch(silent_port)
+            # PID to container, port and final state.
+            clients = {connect(port): ("", port, "CLOSE") for _ in range(3)}
+            clients[connect(open_port)] = ("", open_port, "ESTABLISHED")
+            check(len(clients) == 4, f"client PIDs are not distinct: {clients}")
             complete(clients)
 
             with container_cgroup() as (cgroup, container):
@@ -179,31 +193,35 @@ def run(agent, work, docker):
                 labels = set()
                 while container not in labels:
                     check(time.monotonic() < deadline, f"container {container} never resolved")
-                    early = connect(cgroup)
+                    early = connect(port, cgroup)
                     complete([early])
                     labels = {e.get("container", "") for e in observed(early)}
                     check(labels <= {"", container}, f"wrong container for PID {early}: {labels}")
                     time.sleep(0.2)
-                pid = connect(cgroup)
-                clients[pid] = container
+                pid = connect(port, cgroup)
+                clients[pid] = (container, port, "CLOSE")
                 complete([pid])
 
             if docker:
                 with docker_container(port) as container:
-                    wait_for(lambda: any(e["type"] == "connect" and e.get("dport") == port
-                                         and e.get("container") == container
-                                         for e in records(events, "event")),
-                             f"a connection from Docker container {container}", processes)
+                    wait_for(lambda: {"connect", "outcome"} <= {
+                        e["type"] for e in records(events, "event")
+                        if e.get("dport") == port and e.get("container") == container},
+                             f"a settled connection from Docker container {container}", processes)
                     print(f"OK: Docker container {container} identified")
+
+            check(silent.wait(timeout=15) == 0, "client process failed")
+            clients[silent.pid] = ("", silent_port, "CLOSE")
+            complete([silent.pid])
 
         before = len(records(events, "counters"))
         daemon.send_signal(signal.SIGTERM)
         check(daemon.wait(timeout=10) == 0, f"sensor exit status {daemon.returncode} after SIGTERM")
         print("OK: SIGTERM exits 0")
 
-        for pid, container in clients.items():
+        for pid, (container, port, state) in clients.items():
             seen = observed(pid)
-            check(sorted(e["type"] for e in seen) == ["connect", "exec", "exit"],
+            check(sorted(e["type"] for e in seen) == ["connect", "exec", "exit", "outcome"],
                   f"unexpected events for PID {pid}: {seen}")
             check(all(e.get("ppid") == os.getpid() for e in seen),
                   f"PID {pid} does not have the harness {os.getpid()} as ppid: {seen}")
@@ -212,8 +230,16 @@ def run(agent, work, docker):
             attempt = next(e for e in seen if e["type"] == "connect")
             check((attempt.get("protocol"), attempt.get("dst"), attempt.get("dport"))
                   == ("tcp", "127.0.0.1", port), f"wrong endpoint for PID {pid}: {attempt}")
-            print(f"OK: PID {pid} exec, connect 127.0.0.1:{port}, exit, ppid {os.getpid()}, "
-                  f"container {container or 'none'}")
+            outcome = next(e for e in seen if e["type"] == "outcome")
+            check((outcome["attempt_id"], outcome["state"]) == (attempt["id"], state),
+                  f"PID {pid} did not end in {state}: {seen}")
+            check(all(outcome.get(k) == attempt.get(k) for k in ("process", "protocol", "dst", "dport")),
+                  f"outcome of PID {pid} describes another attempt: {seen}")
+            elapsed = outcome["timestamp_ms"] - attempt["timestamp_ms"]
+            print(f"OK: PID {pid} exec, connect 127.0.0.1:{port}, {state} after {elapsed} ms, exit, "
+                  f"ppid {os.getpid()}, container {container or 'none'}")
+            if pid == silent.pid:
+                check(elapsed >= 900, f"PID {pid} was not closed by a timeout")
 
         counters = records(events, "counters")
         check(len(counters) > before, "no final counters after SIGTERM")
