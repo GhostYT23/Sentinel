@@ -93,6 +93,13 @@ jobs:
           (cd agent && cargo build --locked --release)
       - name: Run the sensor on the runner kernel
         run: sudo env "PATH=$PATH" python3 tests/kernel/native.py agent/target/release/sentinel-agent
+      - name: Boot the oldest supported kernel
+        if: matrix.runner == 'ubuntu-22.04'
+        run: |
+          sudo apt-get install -y qemu-system-x86 busybox-static
+          image="$(apt-cache depends linux-image-virtual | awk '/Depends: linux-image-5[.]15[.]/ { print $2 }')"
+          (cd "$RUNNER_TEMP" && apt-get download "$image" && dpkg-deb -x "$image"_*.deb guest)
+          python3 tests/kernel/guest.py "$RUNNER_TEMP"/guest/boot/vmlinuz-* agent/target/release/sentinel-agent
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
