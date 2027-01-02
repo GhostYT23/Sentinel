@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not behave as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Found a vulnerability? Do not open an issue. Follow the [security policy](https://github.com/GhostYT23/Sentinel/blob/main/SECURITY.md).
+        Remove tokens, keys, real host names and telemetry before you post.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options: [Sensor, Server, Console, Lab or deployment, Documentation]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: v0.1.0-beta.2
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Distribution and kernel for the sensor, browser for the console
+      placeholder: Ubuntu 24.04, Linux 6.8.0, Firefox 140
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: If you can, reproduce it in the demo
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual result
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs
+      render: text
