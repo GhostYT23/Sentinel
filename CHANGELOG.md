@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Log rejected sign-ins with the remote address and rejected sensors with their verified certificate name.
+
 ## 0.1.0-beta.1
 
 First public beta for controlled Linux environments and local evaluation.

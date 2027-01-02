@@ -1,6 +1,6 @@
-# Independent security review
+# Security review
 
-**Scope.** The review started on the integrated implementation at `c3e6abd` and included the subsequent integration suite, browser tests, CI revision `5759159`, and remediation `a3690e6`. The reviewer had no implementation role before this review. All dynamic checks used local Sentinel components and synthetic test identities. See the [threat model](threat-model.md) for deployment assumptions.
+**Scope.** The review started on the integrated implementation at `c3e6abd` and included the subsequent integration suite, browser tests, CI revision `5759159`, and remediation `a3690e6`. This was an internal review by the project, separate from feature work. It was not performed by an external party. All dynamic checks used local Sentinel components and synthetic test identities. See the [threat model](threat-model.md) for deployment assumptions.
 
 **Assessment.** One medium-severity resource-control issue was confirmed and fixed. No critical or high-severity application finding remains open. The [dependency addendum](#dependency-addendum) records the separately reported high-severity scanner alerts and their resolution. This is a bounded engineering review for a single-trust-domain beta. It does not certify production security.
 
