@@ -59,6 +59,18 @@ The optional SENTINEL_CONTAINERS file maps observed numeric cgroup IDs to operat
 
 SENTINEL_QUEUE sets the userspace bound from 1 to 65,536 records, default 4,096. When full, new records are dropped. Counters include failed ring submissions and invalid records. The dispatcher retries transient failures with the same IDs and capped exponential backoff. Invalid batches are discarded and counted. A persistent authentication rejection stops dispatch. Heartbeats carry counters every ten seconds when idle. Counters reset on process restart. SIGTERM detaches probes, drains the ring and allows six seconds for queued delivery. A crash or prolonged outage can lose unconfirmed records. There is no disk spool.
 
+## Run the sensor on the host kernel
+
+This loads and attaches the probes on the running kernel, so use a disposable x86-64 machine with tracefs mounted. It needs root, Go, Python 3, OpenSSL, setpriv and the sensor prerequisites. Run from the repository root.
+
+```sh
+make generate
+(cd agent && cargo build --locked)
+sudo env "PATH=$PATH" python3 tests/kernel/native.py agent/target/debug/sentinel-agent
+```
+
+The harness creates temporary lab certificates, builds the loopback receiver on 127.0.0.1:9443 and starts the sensor through setpriv with only CAP_BPF and CAP_PERFMON in its bounding set. It first checks that the sensor refuses to start with an empty bounding set. It then requires exec, TCP attempt and exit from three client processes it launches, each with the harness as creator, zero effective capabilities after attachment, no dropped records and a clean exit on SIGTERM. It prints the kernel release. CI runs it on the ubuntu-22.04 and ubuntu-24.04 hosted runners.
+
 ## Reproduce the kernel check
 
 Install qemu-system-x86, a static BusyBox with wget, a trusted readable BPF-enabled x86-64 Linux kernel image, Python 3 and OpenSSL. Run from the repository root after installing the Go toolchain and sensor prerequisites.

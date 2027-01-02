@@ -66,6 +66,33 @@ jobs:
           echo 'b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  audit.tgz' | sha256sum -c -
           tar xzf audit.tgz --strip-components=1 cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit
           ./cargo-audit audit --file agent/Cargo.lock
+  kernel:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.12"
+          cache-dependency-path: backend/go.sum
+      - name: Build the sensor
+        run: |
+          uname -r
+          sudo apt-get update
+          sudo apt-get install -y clang protobuf-compiler
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          make generate
+          (cd agent && cargo build --locked --release)
+      - name: Run the sensor on the runner kernel
+        run: sudo env "PATH=$PATH" python3 tests/kernel/native.py agent/target/release/sentinel-agent
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -146,7 +173,7 @@ jobs:
             docs/releases/v0.1.0-beta.1.md
           if-no-files-found: error
   publish-beta:
-    needs: [backend, agent, secrets, integration]
+    needs: [backend, agent, kernel, secrets, integration]
     if: >-
       github.event_name == 'push' &&
       github.repository == 'GhostYT23/Sentinel' &&
