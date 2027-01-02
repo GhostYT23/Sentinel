@@ -162,7 +162,16 @@ func run(ctx context.Context, c config) error {
 	if i, err := static.Stat("index.html"); err != nil || !i.Mode().IsRegular() {
 		return errors.New("missing index.html in dashboard build directory")
 	}
-	h := &http.Server{Handler: server.Dashboard(s, c.simulated, certs.admin, certs.viewer, static.FS()), TLSConfig: certs.web, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384, BaseContext: func(net.Listener) context.Context { return ctx }}
+	h := &http.Server{
+		Handler:           server.Dashboard(s, c.simulated, certs.admin, certs.viewer, static.FS()),
+		TLSConfig:         certs.web,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      20 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16384,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
 	web, err := net.Listen("tcp", c.http)
 	if err != nil {
 		return err

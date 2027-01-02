@@ -30,7 +30,12 @@ type ingest struct {
 }
 
 func GRPC(state *monitor.State, config *tls.Config) *grpc.Server {
-	srv := grpc.NewServer(grpc.Creds(credentials.NewTLS(config)), grpc.MaxRecvMsgSize(monitor.MaxMessage), grpc.MaxConcurrentStreams(8), grpc.ConnectionTimeout(5*time.Second))
+	srv := grpc.NewServer(
+		grpc.Creds(credentials.NewTLS(config)),
+		grpc.MaxRecvMsgSize(monitor.MaxMessage),
+		grpc.MaxConcurrentStreams(8),
+		grpc.ConnectionTimeout(5*time.Second),
+	)
 	v1.RegisterIngestServer(srv, &ingest{state: state, slots: make(chan struct{}, 8)})
 	return srv
 }
