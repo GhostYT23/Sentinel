@@ -241,14 +241,17 @@ func (s *State) Publish(ctx context.Context, b *v1.Batch, now time.Time) (uint32
 }
 
 func (s *State) Save(ctx context.Context, r Rule) (Rule, error) {
-	if !r.valid() {
-		return Rule{}, ErrInvalid
+	if err := r.validate(); err != nil {
+		return Rule{}, err
 	}
 	if !s.acquire(ctx) {
 		return Rule{}, ErrQuota
 	}
 	defer s.release()
 	current := s.rules[r.ID]
+	if r.Version == 0 && current.Version > 0 {
+		return Rule{}, ErrExists
+	}
 	if r.Version != current.Version {
 		return Rule{}, ErrConflict
 	}

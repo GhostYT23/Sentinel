@@ -109,6 +109,16 @@ func TestSessionsAndAdministration(t *testing.T) {
 	body, _ := json.Marshal(rule)
 	call("PUT", "rules/"+rule.ID, string(body), admin, 200)
 	call("PUT", "rules/"+rule.ID, string(body), admin, 409)
+	rule.Version = 0
+	body, _ = json.Marshal(rule)
+	if r := call("PUT", "rules/"+rule.ID, string(body), admin, 409); !strings.Contains(r.Body.String(), "already uses this ID") {
+		t.Fatal("duplicate rule ID:", r.Body)
+	}
+	rule.ID, rule.Kind, rule.Value = "range", "destination", "203.0.113.0/24"
+	body, _ = json.Marshal(rule)
+	if r := call("PUT", "rules/range", string(body), admin, 400); !strings.Contains(r.Body.String(), "single IPv4 or IPv6 address") {
+		t.Fatal("unclear rule error:", r.Body)
+	}
 	if _, err := s.Publish(t.Context(), telemetry("two"), time.Now()); err != nil {
 		t.Fatal(err)
 	}
