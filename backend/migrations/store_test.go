@@ -1,17 +1,19 @@
 package migrations
 
 import (
-	"context"
-	"github.com/GhostYT23/Sentinel/backend/internal/monitor"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/GhostYT23/Sentinel/backend/internal/monitor"
 )
 
-// Use a disposable database. This writes uniquely identified sample records.
-func TestClickHouseRoundTrip(t *testing.T) {
+// Use a disposable database. These tests write uniquely identified sample records.
+func connect(t *testing.T) *DB {
+	t.Helper()
 	url := os.Getenv("SENTINEL_TEST_CLICKHOUSE")
 	if url == "" {
 		t.Skip("set SENTINEL_TEST_CLICKHOUSE and SENTINEL_TEST_PASSWORD_FILE to enable")
@@ -20,11 +22,16 @@ func TestClickHouseRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
-	db, err := Connect(ctx, url, "sentinel", strings.TrimSpace(string(pw)), 24*time.Hour)
+	db, err := Connect(t.Context(), url, "sentinel", strings.TrimSpace(string(pw)), 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func TestClickHouseRoundTrip(t *testing.T) {
+	ctx := t.Context()
+	db := connect(t)
 	id := strconv.FormatInt(time.Now().UnixNano(), 10)
 	event := monitor.Event{Agent: "test", ID: id, Host: "db", Type: "exec", Timestamp: time.Now().UnixMilli(), Process: "quoted'\""}
 	d := monitor.Detection{ID: id, Timestamp: event.Timestamp, Status: "open", Event: event}
@@ -41,5 +48,52 @@ func TestClickHouseRoundTrip(t *testing.T) {
 	}
 	if len(c.Events) == 0 || len(c.Detections) == 0 || c.Events[len(c.Events)-1] != event || c.Detections[len(c.Detections)-1] != d {
 		t.Fatal("latest revisions missing")
+	}
+}
+
+// A restart must read a journal far larger than the query memory budget.
+func TestLoadLargeJournal(t *testing.T) {
+	ctx := t.Context()
+	db := connect(t)
+	base := uint64(time.Now().UnixNano())
+	// Payloads larger than real ones, stored in an order unlike their revisions.
+	fill := func(kind, id, payload string, rows int) {
+		t.Helper()
+		err := db.query(ctx, fmt.Sprintf(`INSERT INTO sentinel_v1
+ (kind, id, timestamp_ms, host, event_type, payload, revision, expires)
+ SELECT '%s', %s, toUnixTimestamp64Milli(now64(3)) - cityHash64(number) %% 3600000, 'load', '',
+  %s, %d + number, toUnixTimestamp(now()) + 3600 FROM numbers(%d)
+ SETTINGS max_block_size=20000, min_insert_block_size_rows=20000, min_insert_block_size_bytes=0`, kind, id, payload, base, rows), nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const rows = 1_000_000
+	pad := `hex(randomString(300))`
+	fill("event", "concat('load:', toString(number))",
+		`concat('{"agent":"load","id":"', toString(number), '","process":"', `+pad+`, '"}')`, rows)
+	fill("agent", "concat('load-', toString(number % 3))",
+		`concat('{"agent":"load-', toString(number % 3), '","uptime":', toString(number), ',"version":"', `+pad+`, '"}')`, rows)
+
+	c, err := db.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Events) != monitor.MaxEvents {
+		t.Fatalf("loaded %d events", len(c.Events))
+	}
+	for i, e := range c.Events {
+		if want := strconv.Itoa(rows - monitor.MaxEvents + i); e.ID != want {
+			t.Fatalf("event %d is %s, want %s", i, e.ID, want)
+		}
+	}
+	uptime := map[string]uint64{}
+	for _, a := range c.Agents {
+		uptime[a.Agent] = a.Uptime
+	}
+	for i := range 3 {
+		if got := uptime[fmt.Sprint("load-", (rows-3+i)%3)]; got != uint64(rows-3+i) {
+			t.Fatalf("stale heartbeat %d in %v", got, uptime)
+		}
 	}
 }

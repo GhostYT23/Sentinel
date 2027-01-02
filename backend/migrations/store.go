@@ -5,6 +5,7 @@ package migrations
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -121,21 +123,46 @@ func (db *DB) Append(ctx context.Context, c monitor.Change) error {
 	return db.query(ctx, "INSERT INTO sentinel_v1 FORMAT JSONEachRow", nil, &buf, nil)
 }
 
-// Select only the latest revision per key. Acknowledge and rule edits append
-// revisions, preserving the original observations until TTL merges run.
-const hydrate = `SELECT payload, revision FROM (
- SELECT id, payload, revision FROM sentinel_v1
- WHERE kind={kind:String} AND expires>now() AND timestamp_ms>{cutoff:Int64}
- ORDER BY revision DESC LIMIT 1 BY id LIMIT {limit:UInt32}
-) ORDER BY revision ASC SETTINGS output_format_json_quote_64bit_integers=0 FORMAT JSONEachRow`
+// Restart queries must stay within the memory budget whatever the size of the
+// journal. They never sort payloads: read orders the rows it receives.
 
-func read[T any](db *DB, ctx context.Context, kind string, limit int, out *[]T) error {
+// latest returns the newest revision of each key. Agents and rules have few keys
+// and a revision for every heartbeat or edit.
+const latest = `SELECT p AS payload, r AS revision FROM (
+ SELECT argMax(payload, revision) AS p, max(revision) AS r FROM sentinel_v1
+ WHERE kind={kind:String} AND expires>now() AND timestamp_ms>{cutoff:Int64}
+ GROUP BY id
+) ORDER BY r DESC LIMIT {limit:UInt32}
+SETTINGS output_format_json_quote_64bit_integers=0 FORMAT JSONEachRow`
+
+// recent returns the newest revision of the most recently written keys. Events and
+// detections have many keys with at most a few revisions: a retry or an
+// acknowledgment. Each step narrows the next. The innermost reads numbers only and
+// allows two revisions per key, the middle one adds keys, the last one payloads.
+const recent = `SELECT payload, revision FROM sentinel_v1
+WHERE kind={kind:String} AND revision IN (
+ SELECT revision FROM sentinel_v1
+ WHERE kind={kind:String} AND expires>now() AND timestamp_ms>{cutoff:Int64} AND revision>=(
+  SELECT min(revision) FROM (
+   SELECT revision FROM sentinel_v1
+   WHERE kind={kind:String} AND expires>now() AND timestamp_ms>{cutoff:Int64}
+   ORDER BY revision DESC LIMIT {scan:UInt32}))
+ ORDER BY revision DESC LIMIT 1 BY id LIMIT {limit:UInt32}
+) SETTINGS output_format_json_quote_64bit_integers=0 FORMAT JSONEachRow`
+
+func read[T any](db *DB, ctx context.Context, sql, kind string, limit int, out *[]T) error {
 	cutoff := time.Now().Add(-db.retention).UnixMilli()
 	if kind == "rule" {
 		cutoff = 0
 	}
-	args := url.Values{"param_kind": {kind}, "param_limit": {strconv.Itoa(limit)}, "param_cutoff": {strconv.FormatInt(cutoff, 10)}}
-	return db.query(ctx, hydrate, args, nil, func(r io.Reader) error {
+	args := url.Values{
+		"param_kind":   {kind},
+		"param_limit":  {strconv.Itoa(limit)},
+		"param_scan":   {strconv.Itoa(2 * limit)},
+		"param_cutoff": {strconv.FormatInt(cutoff, 10)},
+	}
+	var rows []record
+	err := db.query(ctx, sql, args, nil, func(r io.Reader) error {
 		dec := json.NewDecoder(r)
 		for {
 			var rec record
@@ -145,25 +172,33 @@ func read[T any](db *DB, ctx context.Context, kind string, limit int, out *[]T) 
 				}
 				return err
 			}
-			var v T
-			if err := json.Unmarshal([]byte(rec.Payload), &v); err != nil {
-				return err
-			}
-			db.revision = max(db.revision, rec.Revision)
-			*out = append(*out, v)
+			rows = append(rows, rec)
 		}
 	})
+	if err != nil {
+		return err
+	}
+	slices.SortFunc(rows, func(a, b record) int { return cmp.Compare(a.Revision, b.Revision) })
+	for _, rec := range rows {
+		var v T
+		if err := json.Unmarshal([]byte(rec.Payload), &v); err != nil {
+			return err
+		}
+		db.revision = max(db.revision, rec.Revision)
+		*out = append(*out, v)
+	}
+	return nil
 }
 func (db *DB) Load(ctx context.Context) (monitor.Change, error) {
 	var c monitor.Change
-	if err := read(db, ctx, "agent", monitor.MaxAgents, &c.Agents); err != nil {
+	if err := read(db, ctx, latest, "agent", monitor.MaxAgents, &c.Agents); err != nil {
 		return c, err
 	}
-	if err := read(db, ctx, "rule", monitor.MaxRules, &c.Rules); err != nil {
+	if err := read(db, ctx, latest, "rule", monitor.MaxRules, &c.Rules); err != nil {
 		return c, err
 	}
-	if err := read(db, ctx, "event", monitor.MaxEvents, &c.Events); err != nil {
+	if err := read(db, ctx, recent, "event", monitor.MaxEvents, &c.Events); err != nil {
 		return c, err
 	}
-	return c, read(db, ctx, "detection", monitor.MaxAlerts, &c.Detections)
+	return c, read(db, ctx, recent, "detection", monitor.MaxAlerts, &c.Detections)
 }
