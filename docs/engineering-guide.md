@@ -1,6 +1,8 @@
-# Defending Sentinel in a systems interview
+# Engineering guide
 
-Start with a concrete question. A worker contacted 203.0.113.42. What did we observe, why did a rule fire and what could we have missed? In a fresh demo, open Detections, select Restricted destination and compare its evidence with the host timeline. The demo supplies synthetic events. For actual kernel evidence, walk through the [guest test](agent.md#reproduce-the-kernel-check).
+This guide follows one observation from the kernel to the browser, then explains the main design questions.
+
+A worker contacted 203.0.113.42. What did we observe, why did a rule fire and what could we have missed? In a fresh demo, open Detections, select Restricted destination and compare its evidence with the host timeline. The demo supplies synthetic events. For actual kernel evidence, walk through the [guest test](agent.md#reproduce-the-kernel-check).
 
 ## Trace one real observation
 
@@ -13,16 +15,16 @@ Start with a concrete question. A worker contacted 203.0.113.42. What did we obs
 7. **Investigation.** [rules.go](../backend/internal/monitor/rules.go) compares normalized IPs, case-sensitive process names and sliding-window thresholds. Each detection includes the event and the actual rule revision. The server sends an SSE refresh hint. [api.ts](../frontend/src/api.ts) coalesces invalidations. [graph.ts](../frontend/src/graph.ts) groups events by host, process identity and endpoint. Edge counts describe the selected subset.
 8. **Review.** [security.go](../backend/internal/server/security.go) exchanges a role token for a random session cookie. The browser never receives agent credentials. Admin-only acknowledgment appends a new detection revision. Reload selects the latest revision, preserving the original evidence. A reviewer can still see the historical reason after the rule changes.
 
-## Questions worth rehearsing
+## Design questions
 
-**How would you distinguish a failed connection from an established session?**  
+**How does Sentinel distinguish a failed connection from an established session?**  
 One SYN_SENT is not enough. The probe saves the attempt under its socket address and waits for the next ESTABLISHED or CLOSE of that socket. A refused or timed-out connection closes from a softirq, where the current task is whatever was running, so the outcome reuses the saved identity. The kernel test proves it with a listener whose queue is full: a timer closes the attempt seconds later and the PID must still match. The map is an LRU, so attempts that never settle cannot fill it. CLOSE does not say who gave up.
 
 **Why can an event show a missing parent or container?**  
 The fork might predate attachment, the LRU entry could have been evicted or the event may carry no creator. A container ID needs a cgroup v2 directory seen by a rate-limited scan, and the operator mapping is a trusted snapshot keyed by cgroup ID. Empty strings and absent optional fields retain uncertainty. Updating cgroup labels without tracking reuse could misidentify a workload.
 
-**Can you compute loss as observed minus transmitted?**  
-That difference includes queued and in-flight work. Check explicit dropped counters, pending delivery, uptime and the shutdown result. A heartbeat can be stale during an outage. A crash can lose state that was never reported. A rigorous loss experiment needs a known workload and independent expected counts.
+**Is loss equal to observed minus transmitted?**  
+No. That difference includes queued and in-flight work. Check explicit dropped counters, pending delivery, uptime and the shutdown result. A heartbeat can be stale during an outage. A crash can lose state that was never reported. A rigorous loss experiment needs a known workload and independent expected counts.
 
 **What happens if ClickHouse commits but the receipt disappears?**  
 The agent retries with the same IDs. The live projection skips recent keys. Startup reads the newest revision per key. A repeat outside the in-memory horizon can trigger new work. A guarantee spanning a longer period would need durable request keys or a durable log with explicit consumer offsets.
@@ -36,8 +38,8 @@ The saturated benchmark exposed copying of process windows on every batch. The o
 **What protects an operator viewing a hostile process name?**  
 The agent bounds and normalizes task names. The backend validates even authenticated telemetry. React renders text, never raw telemetry HTML. CSP restricts scripts, and a browser test checks literal markup. A session authorizes actions on the backend, independently of whether a control is visible.
 
-**What would you change at ten times the workload?**  
+**What would change at ten times the workload?**  
 Measure durable write latency, merge pressure, ring losses and recovery time first. Batch small inserts across agents if journal pressure dominates. Partition by stable agent identity if serialization dominates. Move cold queries to a budgeted historical read path. Retain one owner for each ordering boundary and test replay under partial failures before introducing replicas.
 
-**Which claims would you avoid?**  
+**What do the tests not show?**  
 No complete host inventory, malware verdict, packet capture, proof of data exchanged, indefinite history, tenant isolation or native overhead estimate follows from these tests. The [integrated test](agent.md#kernel-to-browser-test) follows one guest process through the real sensor, storage and browser. The guest uses software emulation.
