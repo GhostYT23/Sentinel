@@ -347,6 +347,9 @@ button.mobile {
   padding: 12px 20px;
   justify-content: space-between;
 }
+.sheet-title {
+  flex-wrap: wrap;
+}
 .panel-title > span,
 .note,
 .caption,
@@ -763,6 +766,18 @@ fieldset {
 fieldset {
   padding: 0;
   border: 0;
+}
+.sheet-title .warning {
+  flex-basis: 100%;
+}
+.sheet-title .warning span {
+  flex: 1;
+}
+.editor small {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
 }
 .sheet-content h2 {
   font-size: 19px;

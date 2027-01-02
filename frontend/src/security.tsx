@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, Plus } from "lucide-react";
 import {
   type Detection,
@@ -201,6 +201,31 @@ const kinds = {
   process: "Process name",
   burst: "Connections per PID in 60s",
 };
+const conditionHints = {
+  destination: "One IPv4 or IPv6 address, without a port or range.",
+  process: "Exact name, case-sensitive. Linux reports at most 15 characters.",
+  burst: "A whole number from 2 to 500.",
+};
+function Input({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: (hintID?: string) => ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div>
+      <label>
+        {label}
+        {children(hint && id)}
+      </label>
+      {hint && <small id={id}>{hint}</small>}
+    </div>
+  );
+}
 function Editor({ initial, onClose }: { initial: Rule; onClose: () => void }) {
   const [rule, edit] = useState(initial);
   const save = useWrite<Rule>(
@@ -209,10 +234,13 @@ function Editor({ initial, onClose }: { initial: Rule; onClose: () => void }) {
     onClose,
   );
   const admin = useAdmin();
-  const valid =
-    rule.id !== "." &&
-    rule.id !== ".." &&
-    Object.values(rule).every((v) => typeof v !== "string" || v.trim().length);
+  const failure = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (save.error) failure.current?.scrollIntoView({ block: "nearest" });
+  }, [save.error]);
+  const unsaved = Object.entries(rule).some(
+    ([field, value]) => value !== initial[field as keyof Rule],
+  );
   return (
     <Dialog
       title={
@@ -220,31 +248,42 @@ function Editor({ initial, onClose }: { initial: Rule; onClose: () => void }) {
           ? "Rule details · v" + initial.version
           : "New detection rule"
       }
+      unsaved={unsaved}
       onClose={onClose}
     >
       <form
         className="editor"
         onSubmit={(e) => {
           e.preventDefault();
-          if (admin && valid) save.mutate(rule);
+          if (admin) save.mutate({ ...rule, value: rule.value.trim() });
         }}
       >
         <fieldset disabled={!admin || save.isPending}>
-          <label>
-            Rule ID
-            <input
-              maxLength={64}
-              required
-              pattern="[a-zA-Z0-9._\-]+"
-              readOnly={!!initial.version}
-              value={rule.id}
-              onChange={(e) => edit({ ...rule, id: e.target.value })}
-            />
-          </label>
+          <Input
+            label="Rule ID"
+            hint={
+              initial.version
+                ? undefined
+                : "Letters, digits, dots, dashes and underscores. It cannot change later."
+            }
+          >
+            {(hint) => (
+              <input
+                maxLength={64}
+                required
+                pattern="[a-zA-Z0-9._\-]+"
+                aria-describedby={hint}
+                readOnly={!!initial.version}
+                value={rule.id}
+                onChange={(e) => edit({ ...rule, id: e.target.value })}
+              />
+            )}
+          </Input>
           <label>
             Name
             <input
               required
+              maxLength={96}
               value={rule.name}
               onChange={(e) => edit({ ...rule, name: e.target.value })}
             />
@@ -271,17 +310,20 @@ function Editor({ initial, onClose }: { initial: Rule; onClose: () => void }) {
               }
             />
           </label>
-          <label>
-            {kinds[rule.kind]}
-            <input
-              required
-              type={rule.kind === "burst" ? "number" : "text"}
-              min={2}
-              max={500}
-              value={rule.value}
-              onChange={(e) => edit({ ...rule, value: e.target.value })}
-            />
-          </label>
+          <Input label={kinds[rule.kind]} hint={conditionHints[rule.kind]}>
+            {(hint) => (
+              <input
+                required
+                type={rule.kind === "burst" ? "number" : "text"}
+                min={2}
+                max={500}
+                maxLength={64}
+                aria-describedby={hint}
+                value={rule.value}
+                onChange={(e) => edit({ ...rule, value: e.target.value })}
+              />
+            )}
+          </Input>
           {(
             [
               ["description", "Description"],
@@ -296,6 +338,7 @@ function Editor({ initial, onClose }: { initial: Rule; onClose: () => void }) {
                 value={rule[field]}
                 rows={2}
                 required
+                maxLength={512}
                 onChange={(e) => edit({ ...rule, [field]: e.target.value })}
               />
             </label>
@@ -309,12 +352,14 @@ function Editor({ initial, onClose }: { initial: Rule; onClose: () => void }) {
             Enabled
           </label>
           {admin && (
-            <button className="primary" disabled={!valid}>
-              Save rule
-            </button>
+            <>
+              <div ref={failure}>
+                <ErrorBox error={save.error} />
+              </div>
+              <button className="primary">Save rule</button>
+            </>
           )}
         </fieldset>
-        <ErrorBox error={save.error} />
       </form>
     </Dialog>
   );
