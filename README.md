@@ -39,9 +39,9 @@ The demo needs no privileges, database or sensor. It replays simulated telemetry
 **Linux x86-64.** Download the archive and its checksum from [Releases](https://github.com/GhostYT23/Sentinel/releases), then run:
 
 ```sh
-sha256sum -c sentinel-console-v0.1.0-beta.2-linux-amd64.sha256
-tar -xzf sentinel-console-v0.1.0-beta.2-linux-amd64.tar.gz
-cd sentinel-console-v0.1.0-beta.2-linux-amd64
+sha256sum -c sentinel-console-v0.1.0-beta.3-linux-amd64.sha256
+tar -xzf sentinel-console-v0.1.0-beta.3-linux-amd64.tar.gz
+cd sentinel-console-v0.1.0-beta.3-linux-amd64
 ./sentinel -demo -static web
 ```
 

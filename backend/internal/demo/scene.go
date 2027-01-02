@@ -25,7 +25,7 @@ var fleet = []service{
 
 func heartbeat(index int, tick int) *v1.Batch {
 	s := fleet[index]
-	return &v1.Batch{Agent: fmt.Sprintf("node-%d", index+1), Host: s.host, Version: "0.1.0-beta.2", Capabilities: []string{"exec", "exit", "fork", "connect"}, Capacity: 4096, Uptime: uint64(7200 + tick)}
+	return &v1.Batch{Agent: fmt.Sprintf("node-%d", index+1), Host: s.host, Version: "0.1.0-beta.3", Capabilities: []string{"exec", "exit", "fork", "connect"}, Capacity: 4096, Uptime: uint64(7200 + tick)}
 }
 
 func event(s service, id, kind string, at time.Time, process string, pid, parent uint32) *v1.Event {

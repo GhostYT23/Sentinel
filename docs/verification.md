@@ -1,8 +1,14 @@
 # Verification ledger
 
+## 0.1.0-beta.3
+
+This release changes the server and the console. The sensor source is the same as in 0.1.0-beta.2, so the kernel results below still describe it, and CI repeats them on every change.
+
+The browser suite grew to 16 cases against a fresh demo. Seven new ones cover the detection timeline, unsaved rule edits, keyboard use of the topology, filters across time ranges, the overview layout, linked counts and detection search. The storage test passed with ClickHouse, the Rust producer and two server restarts. All browser checks use Chromium.
+
 ## 0.1.0-beta.2
 
-Collected on the commits leading to this release. The sections below it describe the earlier beta.
+Collected on the commits leading to that release. The sections below it describe the earlier beta.
 
 The [kernel-to-browser harness](agent.md#kernel-to-browser-test) passed with Debian Linux 6.12.117 in QEMU TCG, the actual Rust sensor, Go, a standalone ClickHouse 25.8.33.6 instance and Chromium. A local connection refusal triggered the destination policy. One run recorded 21 events, all transmitted with zero dropped. PID 160 linked the wget exec, TCP attempt and exit. After Go restarted, the browser checked the counters and administrator acknowledgment. After a second restart, a viewer saw the persisted decision. The same run, now including the outcome of the attempt, passed with Ubuntu Linux 5.15.0-217-generic and ClickHouse 25.8 in a container. This validates the guest path on two kernels. Native host overhead and systemd remain untested.
 
