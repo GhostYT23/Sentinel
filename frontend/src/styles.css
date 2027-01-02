@@ -787,6 +787,19 @@ time {
   padding: 8px 14px;
   line-height: 1.65;
 }
+.activity > .trigger {
+  border-color: #eab068;
+  background: #2a2318;
+}
+.activity em {
+  display: block;
+  font-style: normal;
+  color: #eab068;
+}
+.sheet-content p,
+dd {
+  white-space: pre-line;
+}
 time {
   font-size: 12px;
   display: block;

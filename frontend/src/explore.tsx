@@ -61,39 +61,95 @@ function HostFilter({
     />
   );
 }
-export function Activity({
-  params,
-  all = false,
+const eventKey = (e: Telemetry) => e.agent + ":" + e.id;
+function ActivityList({
+  events,
+  trigger,
 }: {
-  params: Params;
-  all?: boolean;
+  events: Telemetry[];
+  trigger?: Telemetry;
 }) {
-  const log = useResource<Page<Telemetry>>(
-    "events",
-    { ...params, limit: 30 },
-    { range: !all },
+  return (
+    <div className="activity">
+      {events.map((e) => (
+        <div
+          key={eventKey(e)}
+          className={e === trigger ? "trigger" : undefined}
+        >
+          <time>{absolute(e.timestamp)}</time>
+          <strong>
+            {e.type} · {e.process}
+          </strong>{" "}
+          {endpoint(e.dst, e.dport)}
+          {outcomeText(e) && " · " + outcomeText(e)}
+          {e === trigger && <em>Triggering event</em>}
+        </div>
+      ))}
+    </div>
   );
+}
+function Activity({ params }: { params: Params }) {
+  const log = useResource<Page<Telemetry>>("events", { ...params, limit: 30 });
   return (
     <Result query={log}>
       {(data) =>
-        data.items.length ? (
-          <div className="activity">
-            {data.items.map((e) => (
-              <div key={e.agent + ":" + e.id}>
-                <time>{absolute(e.timestamp)}</time>
-                <strong>
-                  {e.type} · {e.process}
-                </strong>{" "}
-                {endpoint(e.dst, e.dport)}
-                {outcomeText(e) && " · " + outcomeText(e)}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <Empty />
-        )
+        data.items.length ? <ActivityList events={data.items} /> : <Empty />
       }
     </Result>
+  );
+}
+// Merges both sides of an event in the order of the API, by time then key.
+// The event itself is always part of the result.
+export function surrounding(
+  trigger: Telemetry,
+  sides: Telemetry[],
+  limit: number,
+) {
+  const unique = new Map(sides.map((e) => [eventKey(e), e]));
+  unique.set(eventKey(trigger), trigger);
+  const events = [...unique.values()].sort(
+    (a, b) => a.timestamp - b.timestamp || (eventKey(a) < eventKey(b) ? -1 : 1),
+  );
+  const at = events.indexOf(trigger);
+  return events.slice(Math.max(0, at - limit), at + limit + 1);
+}
+export function Timeline({ trigger }: { trigger: Telemetry }) {
+  const { host, timestamp } = trigger;
+  const size = 20;
+  const limit = size + 1;
+  const before = useResource<Page<Telemetry>>(
+    "events",
+    { host, since: timestamp - 60000, until: timestamp, sort: "desc", limit },
+    { range: false },
+  );
+  const after = useResource<Page<Telemetry>>(
+    "events",
+    { host, since: timestamp, until: timestamp + 60000, sort: "asc", limit },
+    { range: false },
+  );
+  return (
+    <>
+      <p>
+        Up to {size} events of this host on each side of the triggering event,
+        within a minute.
+      </p>
+      <Result query={before}>
+        {(past) => (
+          <Result query={after}>
+            {(next) => (
+              <ActivityList
+                trigger={trigger}
+                events={surrounding(
+                  trigger,
+                  [...past.items, ...next.items],
+                  size,
+                )}
+              />
+            )}
+          </Result>
+        )}
+      </Result>
+    </>
   );
 }
 function ProcessDetail({ event: e }: { event: Telemetry }) {
