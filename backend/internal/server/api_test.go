@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,6 +26,17 @@ func testState(t *testing.T) *monitor.State {
 	}
 	return state
 }
+
+// captureLogs redirects structured logs for one test. Not for parallel tests.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var out bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &out
+}
+
 func telemetry(id string) *v1.Batch {
 	return &v1.Batch{Agent: "node", Host: "db", Events: []*v1.Event{{Id: id, SchemaVersion: 1, Type: "connect", TimestampMs: time.Now().UnixMilli(), Pid: 121, Process: "worker", Protocol: "tcp", Dst: "203.0.113.42", Dport: 443}}}
 }
@@ -106,6 +118,26 @@ func TestSessionsAndAdministration(t *testing.T) {
 	}
 	call("DELETE", "session", "", admin, 204)
 	call("GET", "events", "", admin, 401)
+}
+
+func TestRejectedLoginIsLoggedWithoutToken(t *testing.T) {
+	logs := captureLogs(t)
+	h := Dashboard(testState(t), false, "manage", "observe", nil)
+	req := httptest.NewRequest("POST", "https://localhost/api/session", strings.NewReader(`{"token":"guessed-secret"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "192.0.2.7:41000"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 401 {
+		t.Fatalf("status %d", rec.Code)
+	}
+	line := logs.String()
+	if strings.Count(line, "login rejected") != 1 || !strings.Contains(line, `"remote":"192.0.2.7"`) {
+		t.Fatalf("missing rejection record: %q", line)
+	}
+	if strings.Contains(line, "guessed-secret") {
+		t.Fatal("token reached the log")
+	}
 }
 
 func TestQueryValidationAndPagination(t *testing.T) {
