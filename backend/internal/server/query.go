@@ -72,6 +72,13 @@ func parse(raw string, now time.Time) (monitor.Query, bool) {
 				return q, false
 			}
 			q.Status = s
+		case "outcome":
+			switch s {
+			case "established", "closed", "pending":
+				q.Outcome = s
+			default:
+				return q, false
+			}
 		case "severity":
 			switch s {
 			case "low", "medium", "high", "critical":

@@ -131,3 +131,23 @@ func TestAgentsKeepTheirOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestContainerFilterAcceptsAPrefix(t *testing.T) {
+	e := Event{Timestamp: 1, Container: "0123abcd4567"}
+	for filter, want := range map[string]bool{"": true, "0123": true, "0123ABCD4567": true, "123": false, "0123abcd45678": false} {
+		if got := (Query{Until: 2, Container: filter}).match(e); got != want {
+			t.Errorf("container %q: %v", filter, got)
+		}
+	}
+}
+
+func TestRulesAreListedByName(t *testing.T) {
+	s := &State{rules: map[string]Rule{"1": {ID: "1", Name: "beta"}, "2": {ID: "2", Name: "Alpha"}, "3": {ID: "3", Name: "beta"}}}
+	order := ""
+	for _, r := range s.List("rules", Query{Limit: 10, Asc: true}, time.UnixMilli(1)).(Page[Rule]).Items {
+		order += r.ID
+	}
+	if order != "213" {
+		t.Fatal(order)
+	}
+}

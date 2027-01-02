@@ -114,6 +114,7 @@ paths:
       - $ref: '#/components/parameters/pid'
       - $ref: '#/components/parameters/process'
       - $ref: '#/components/parameters/type'
+      - $ref: '#/components/parameters/outcome'
       responses:
         '200':
           description: Success
@@ -138,6 +139,7 @@ paths:
       - $ref: '#/components/parameters/pid'
       - $ref: '#/components/parameters/process'
       - $ref: '#/components/parameters/type'
+      - $ref: '#/components/parameters/outcome'
       responses:
         '200':
           description: Success
@@ -188,6 +190,7 @@ paths:
       - $ref: '#/components/parameters/type'
       - $ref: '#/components/parameters/status'
       - $ref: '#/components/parameters/severity'
+      - $ref: '#/components/parameters/outcome'
       responses:
         '200':
           description: Success
@@ -235,7 +238,7 @@ paths:
           $ref: '#/components/responses/Error'
   /rules:
     get:
-      summary: List rules by ID
+      summary: List rules by name
       parameters:
       - $ref: '#/components/parameters/limit'
       - $ref: '#/components/parameters/offset'
@@ -365,6 +368,7 @@ components:
       in: query
     container:
       name: container
+      description: Start of the container ID or label, in any case.
       schema:
         type: string
         maxLength: 256
@@ -403,6 +407,16 @@ components:
         enum:
         - open
         - acknowledged
+      in: query
+    outcome:
+      name: outcome
+      description: Selects connection attempts by result. Outcome records never match.
+      schema:
+        type: string
+        enum:
+        - established
+        - closed
+        - pending
       in: query
     sort:
       name: sort
@@ -664,6 +678,7 @@ components:
       - connections
       - failed
       - detections
+      - open
       - trend
       - rate
       properties:
@@ -689,6 +704,10 @@ components:
         detections:
           type: integer
           format: int64
+        open:
+          type: integer
+          format: int64
+          description: Detections not acknowledged yet.
         trend:
           type: array
           items:

@@ -209,6 +209,16 @@ func TestOutcomeProjection(t *testing.T) {
 	if p := s.List("events", q, now).(Page[Event]); p.Total != 3 {
 		t.Fatal(p)
 	}
+	// A result selects its attempt, not the record that reported it.
+	for outcome, id := range map[string]string{"closed": "a", "established": "b", "pending": "c"} {
+		q := window1h()
+		q.Outcome = outcome
+		for _, view := range []string{"events", "connections"} {
+			if p := s.List(view, q, now).(Page[Event]); p.Total != 1 || p.Items[0].ID != id {
+				t.Fatal(view, outcome, p)
+			}
+		}
+	}
 }
 
 func TestDetectionShowsLiveOutcome(t *testing.T) {
@@ -232,6 +242,16 @@ func TestDetectionShowsLiveOutcome(t *testing.T) {
 	if found.Total != 1 || found.Items[0].Event.Outcome != "closed" {
 		t.Fatal(found)
 	}
+	for outcome, total := range map[string]int{"closed": 1, "established": 0, "pending": 0} {
+		byOutcome := q
+		byOutcome.Outcome = outcome
+		if p := s.List("detections", byOutcome, at).(Page[Detection]); p.Total != total {
+			t.Fatal(outcome, p)
+		}
+	}
+	if m := s.Metrics(q, at); m.Detections != 1 || m.Open != 1 {
+		t.Fatal(m.Detections, m.Open)
+	}
 	id := found.Items[0].ID
 	if s.alerts.values[id].Event.Outcome != "" {
 		t.Fatal("stored evidence changed")
@@ -243,6 +263,9 @@ func TestDetectionShowsLiveOutcome(t *testing.T) {
 	again, err := s.Acknowledge(t.Context(), id)
 	if err != nil || again.Event.Outcome != "closed" {
 		t.Fatal(again, err)
+	}
+	if m := s.Metrics(q, at); m.Detections != 1 || m.Open != 0 {
+		t.Fatal(m.Detections, m.Open)
 	}
 	stored, _ := journal.Load(t.Context())
 	if slices.ContainsFunc(stored.Detections, func(d Detection) bool { return d.Event.Outcome != "" }) {
