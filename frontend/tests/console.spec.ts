@@ -30,7 +30,7 @@ test("overview and evidence navigation", async ({ page }) => {
   await page.getByRole("button", { name: "Next page" }).click();
   await expect(page.locator(".pager")).toContainText("31–60");
   await page.getByRole("searchbox").fill("no-such-process");
-  await expect(page.getByText("No records in this time range")).toBeVisible();
+  await expect(page.getByText("No records match these filters")).toBeVisible();
   await page.getByRole("link", { name: "Processes", exact: true }).click();
   await page.getByRole("button", { name: "Process tree" }).click();
   await page
@@ -95,8 +95,11 @@ test("review and acknowledge an observation in a fresh demo", async ({
   await sheet.getByRole("button", { name: "Acknowledge" }).click();
   expect((await response).ok()).toBe(true);
   await expect(sheet).toHaveCount(0);
+  await expect(page.locator(".note[role=status]")).toContainText(
+    "Acknowledged: ",
+  );
   await page.getByLabel("Status", { exact: true }).selectOption("acknowledged");
-  await expect(page.locator("tbody tr").first()).toContainText("acknowledged");
+  await expect(page.locator("tbody tr").first()).toContainText("Acknowledged");
 });
 test("a detection shows whether its connection was established", async ({
   page,
@@ -217,6 +220,43 @@ test("the topology opens from the keyboard", async ({ page }) => {
     await expect(item).toBeFocused();
   }
 });
+test("overview counts lead to the records behind them", async ({ page }) => {
+  const total = async (path: string) =>
+    (await (await page.request.get("/api/" + path)).json()).total as number;
+  await page.goto("/");
+  await page.getByRole("link", { name: /not established/ }).click();
+  await expect(page.getByLabel("Outcome")).toHaveValue("closed");
+  await expect(page.locator("tbody tr").first()).toContainText(
+    "Closed before established",
+  );
+  await expect(page.locator(".pager")).toContainText(
+    "of " + (await total("events?outcome=closed")),
+  );
+  await page.getByLabel("Event type").selectOption("exec");
+  await expect(page.getByLabel("Outcome")).toHaveValue("");
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByLabel("Event type")).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(
+    0,
+  );
+  await page.getByRole("link", { name: "Overview" }).click();
+  const open = await total("detections?status=open");
+  await page.getByRole("link", { name: open + " open", exact: true }).click();
+  await expect(page.getByLabel("Status", { exact: true })).toHaveValue("open");
+  await expect(page.locator("tbody tr")).toHaveCount(open);
+});
+test("detections can be searched and filtered by host", async ({ page }) => {
+  await page.goto("/#security");
+  const rows = page.locator("tbody tr");
+  await page.getByRole("searchbox").fill("203.0.113.42:443");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("Restricted destination");
+  await page.getByLabel("Host", { exact: true }).selectOption("db-01");
+  await expect(page.getByText("No records match these filters")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByRole("searchbox")).toHaveValue("");
+  await expect(rows).toHaveCount(9);
+});
 test("filters survive a new time range and the page starts over", async ({
   page,
 }) => {
@@ -281,7 +321,7 @@ test("anonymous, invalid login and read-only states", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Access token").fill("invalid");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("alert")).toHaveText("invalid token");
+  await expect(page.getByRole("alert")).toHaveText("Invalid token");
   await expect(page.getByLabel("Access token")).toHaveValue("");
   await page.route("**/api/session", (r) =>
     r.fulfill({ json: { demo: false, role: "viewer" } }),
@@ -304,7 +344,7 @@ test("recovers after API and stream failures, renders telemetry as text", async 
   );
   await page.goto("/#events");
   await expect(page.getByText("Reconnecting")).toBeVisible();
-  await expect(page.getByRole("alert")).toContainText("storage unavailable");
+  await expect(page.getByRole("alert")).toContainText("Storage unavailable");
   await page.unroute("**/api/events?*");
   const value = "<b>untrusted</b>";
   await page.route("**/api/events?*", async (r) => {
