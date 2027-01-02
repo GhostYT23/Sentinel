@@ -97,3 +97,10 @@ node tests/integration/dashboard.cjs "$work/keys/server" open "$mode"
 stop_server
 start_server
 node tests/integration/dashboard.cjs "$work/keys/server" acknowledged "$mode"
+stop_server
+# Last, because these tests fill the journal with synthetic rows.
+(
+  cd backend
+  SENTINEL_TEST_CLICKHOUSE="$ch" SENTINEL_TEST_PASSWORD_FILE="$work/keys/server/db.password" \
+    go test -count=1 -v ./migrations
+)
