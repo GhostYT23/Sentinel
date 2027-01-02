@@ -122,6 +122,7 @@ impl Capture {
         tx: mpsc::Sender<Event>,
         counters: &Counters,
     ) -> Result<()> {
+        let session = uuid::Uuid::new_v4().simple().to_string();
         let mut interval = time::interval(Duration::from_secs(1));
         let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
         let mut interrupt =
@@ -138,7 +139,7 @@ impl Capture {
                             guard.clear_ready();
                             break;
                         };
-                        counters.enqueue(&tx,event::decode(&record,resolver));
+                        counters.enqueue(&tx,event::decode(&record,&session,resolver));
                     }
                 }
             }
@@ -147,7 +148,7 @@ impl Capture {
         }
         drop(self.programs);
         while let Some(record) = self.ring.get_mut().next() {
-            counters.enqueue(&tx, event::decode(&record, resolver));
+            counters.enqueue(&tx, event::decode(&record, &session, resolver));
         }
         counters.kernel_loss(self.lost.count());
         Ok(())
