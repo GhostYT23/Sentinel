@@ -1,11 +1,20 @@
 use crate::{config::Containers, dispatch::Counters, event, platform::HOOKS, proto::Event};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use aya::{
     Ebpf, include_bytes_aligned,
-    maps::{Array, MapData, RingBuf},
+    maps::{Map, MapData, RingBuf},
     programs::TracePoint,
 };
-use rustix::thread::{CapabilitySet, CapabilitySets, set_capabilities, set_no_new_privs};
+use rustix::{
+    mm::{MapFlags, ProtFlags, mmap, munmap},
+    thread::{CapabilitySet, CapabilitySets, set_capabilities, set_no_new_privs},
+};
+use std::{
+    ffi::c_void,
+    os::fd::AsFd,
+    ptr::null_mut,
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
+};
 use tokio::{
     io::unix::AsyncFd,
     sync::mpsc,
@@ -15,10 +24,45 @@ use tracing::info;
 
 const OBJECT: &[u8] = include_bytes_aligned!(concat!(env!("OUT_DIR"), "/events.o"));
 
+/// The kernel's count of records that did not fit in the ring, mapped read-only.
+/// Before Linux 5.19 map lookups need a capability when unprivileged BPF is
+/// disabled, which is a common default, and the sensor has dropped them all.
+struct Lost(*mut c_void);
+
+impl Lost {
+    fn map(fd: impl AsFd) -> Result<Self> {
+        // SAFETY: A fresh mapping chosen by the kernel aliases no Rust memory.
+        let page = unsafe {
+            mmap(
+                null_mut(),
+                size_of::<u64>(),
+                ProtFlags::READ,
+                MapFlags::SHARED,
+                fd,
+                0,
+            )
+        };
+        Ok(Self(page.context("cannot map LOST")?))
+    }
+
+    fn count(&self) -> u64 {
+        // SAFETY: The page outlives self and starts with the only array element,
+        // which the probes update atomically.
+        unsafe { AtomicU64::from_ptr(self.0.cast()) }.load(Relaxed)
+    }
+}
+
+impl Drop for Lost {
+    fn drop(&mut self) {
+        // SAFETY: Unmaps exactly what map() created. No reference to it escapes.
+        let _ = unsafe { munmap(self.0, size_of::<u64>()) };
+    }
+}
+
 pub struct Capture {
     programs: Ebpf,
     ring: AsyncFd<RingBuf<MapData>>,
-    lost: Array<MapData, u64>,
+    lost: Lost,
 }
 
 impl Capture {
@@ -30,7 +74,10 @@ impl Capture {
         // close the FD or replace the map while it is registered with Tokio.
         let ring = unsafe { AsyncFd::register_with_interest(map, tokio::io::Interest::READABLE) }
             .map_err(std::io::Error::from)?;
-        let lost = Array::try_from(programs.take_map("LOST").context("missing LOST")?)?;
+        let Some(Map::Array(lost)) = programs.map("LOST") else {
+            bail!("missing LOST")
+        };
+        let lost = Lost::map(lost.fd())?;
         for (group, name, probe) in HOOKS {
             let selected = if short && probe == "on_fork" {
                 "on_fork_short"
@@ -83,7 +130,7 @@ impl Capture {
             tokio::select! {
                 _ = term.recv() => break,
                 _ = interrupt.recv() => break,
-                _ = interval.tick() => counters.kernel_loss(self.lost.get(&0,0)?),
+                _ = interval.tick() => counters.kernel_loss(self.lost.count()),
                 result = self.ring.readable_mut() => {
                     let mut guard=result?;
                     for _ in 0..256 {
@@ -102,7 +149,7 @@ impl Capture {
         while let Some(record) = self.ring.get_mut().next() {
             counters.enqueue(&tx, event::decode(&record, containers));
         }
-        counters.kernel_loss(self.lost.get(&0, 0)?);
+        counters.kernel_loss(self.lost.count());
         Ok(())
     }
 }
