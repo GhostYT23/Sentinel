@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta.3
+
+Update the server only. The sensor is unchanged, a 0.1.0-beta.2 sensor keeps working and the journal needs no change.
 
 ### Added
 
