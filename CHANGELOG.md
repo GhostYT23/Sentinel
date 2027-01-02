@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix the server failing to restart once its journal grew past roughly 300,000 events. The restart queries sorted every stored payload and exceeded their memory budget. No data was lost and the journal needs no change. The beta is affected.
 - Report whether each TCP attempt was established or closed first, from the kernel to the console. The API adds `outcome` to connections and detections, `attempt` to outcome events, a `failed` metric and per-bucket `processes`. Upgrade servers before sensors, because an older server rejects batches that contain outcomes.
 - Log rejected sign-ins with the remote address and rejected sensors with their verified certificate name.
 - Fix the sensor exiting right after startup on Linux 5.15 to 5.18 when unprivileged BPF is disabled, a common distribution default. It read its loss counter through a call that those kernels refuse once capabilities are dropped. The beta is affected.
