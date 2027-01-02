@@ -18,6 +18,7 @@ import type { Telemetry, Page } from "./api";
 import type { UseQueryResult } from "@tanstack/react-query";
 
 export const count = (n: number) => n.toLocaleString("en-US");
+export const title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const clock = (ts: number) => new Date(ts).toISOString().slice(11, 19);
 export const absolute = (ts: number) =>
   new Date(ts).toISOString().replace("T", " ").replace("Z", " UTC");
@@ -50,6 +51,15 @@ export function outcomeOf(e: Telemetry): keyof typeof outcomes | undefined {
   if (e.type !== "outcome") return;
   if (e.state === "ESTABLISHED") return "established";
   return e.state === "CLOSE" ? "closed" : "pending";
+}
+export const outcomeOptions: [string, string][] = [
+  ["", "All outcomes"],
+  ...Object.entries(outcomes),
+];
+// Reads a filter that a link passed after the page, as in #events?outcome=closed.
+export function linked(name: string, allowed: string[]) {
+  const value = new URLSearchParams(location.hash.split("?")[1]).get(name);
+  return value && allowed.includes(value) ? value : "";
 }
 export function outcomeText(e: Telemetry) {
   const outcome = outcomeOf(e);
@@ -128,6 +138,15 @@ export function SearchBox({
       />
     </label>
   );
+}
+export function ClearFilters({
+  active,
+  onClear,
+}: {
+  active: boolean;
+  onClear: () => void;
+}) {
+  return active ? <button onClick={onClear}>Clear filters</button> : null;
 }
 export function useDebounced(value: string) {
   const [query, setQuery] = useState(value);
@@ -209,22 +228,31 @@ export function Dialog({
 }
 export function ErrorBox({
   error,
+  updated,
   retry,
 }: {
   error: Error | null;
+  updated?: number;
   retry?: () => void;
 }) {
   return error ? (
     <div role="alert" className="warning">
       <AlertCircle size={16} />
-      {error.message}
+      <span>
+        {title(error.message)}
+        {!!updated && ". Showing data from " + clock(updated) + " UTC."}
+      </span>
       {retry && <button onClick={retry}>Retry</button>}
     </div>
   ) : null;
 }
 export function Empty({
-  message = "No records in this time range",
+  filtered = false,
+  message = filtered
+    ? "No records match these filters"
+    : "No records in this time range",
 }: {
+  filtered?: boolean;
   message?: string;
 }) {
   return (
@@ -245,7 +273,11 @@ export function Result<T>({
     return <div aria-label="Loading" role="status" className="skeleton" />;
   return (
     <>
-      <ErrorBox error={query.error} retry={() => void query.refetch()} />
+      <ErrorBox
+        error={query.error}
+        updated={query.dataUpdatedAt}
+        retry={() => void query.refetch()}
+      />
       {query.data !== undefined && children(query.data)}
     </>
   );
@@ -307,7 +339,7 @@ export function EventFacts({ event: e }: { event: Telemetry }) {
         items={{
           "Event ID": e.id,
           Time: absolute(e.timestamp),
-          Type: e.type,
+          Type: title(e.type),
           Host: e.host,
           Agent: e.agent,
           Process: e.process,
@@ -324,7 +356,8 @@ export function EventFacts({ event: e }: { event: Telemetry }) {
               Source: endpoint(e.src, e.sport),
               Destination: endpoint(e.dst, e.dport),
               Protocol: e.protocol,
-              State: e.state,
+              [e.type === "connect" ? "State at the attempt" : "State"]:
+                e.state,
               Outcome: outcomeText(e),
               ...(e.type === "outcome" && { "Attempt event ID": e.attempt }),
             }}

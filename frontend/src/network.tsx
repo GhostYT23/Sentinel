@@ -11,6 +11,7 @@ import "@xyflow/react/style.css";
 import { Server, Globe, Box } from "lucide-react";
 import { useState, useMemo, useContext, type KeyboardEvent } from "react";
 import { useResource, RangeContext, type Page, type Telemetry } from "./api";
+import { HostFilter } from "./explore";
 import { type Group, organize, tally, noneEstablished } from "./graph";
 import {
   Dialog,
@@ -25,6 +26,7 @@ import {
   outcomes,
   outcomeText,
   useDebounced,
+  ClearFilters,
 } from "./ui";
 import "./network.css";
 
@@ -192,7 +194,7 @@ export default function NetworkMap() {
   const [container, setContainer] = useState("");
   const params = {
     q: useDebounced(q),
-    host: useDebounced(host),
+    host,
     container: useDebounced(container),
     limit: 500,
   };
@@ -206,17 +208,20 @@ export default function NetworkMap() {
           value={q}
           onChange={setQ}
         />
-        <input
-          aria-label="Host"
-          placeholder="Host"
-          value={host}
-          onChange={(e) => setHost(e.target.value)}
-        />
+        <HostFilter value={host} onChange={setHost} />
         <input
           aria-label="Container"
           placeholder="Container ID"
           value={container}
           onChange={(e) => setContainer(e.target.value)}
+        />
+        <ClearFilters
+          active={!!(q || host || container)}
+          onClear={() => {
+            setQ("");
+            setHost("");
+            setContainer("");
+          }}
         />
       </div>
       <Panel title="Observed paths">

@@ -87,10 +87,11 @@ function Login() {
   );
 }
 function Dashboard({ session }: { session: Session }) {
-  const [route, setRoute] = useState(location.hash.slice(1));
+  const [hash, setHash] = useState(location.hash);
   const [range, setRange] = useState("3600000");
   const [mobile, setMobile] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [route] = hash.slice(1).split("?");
   const [id, title, , Page] =
     pages.find(([slug]) => slug === route) ?? pages[0];
   const stream = useStream();
@@ -98,7 +99,7 @@ function Dashboard({ session }: { session: Session }) {
   const fetching = useIsFetching({ queryKey: ["resource"] });
   useEffect(() => {
     const navigate = () => {
-      setRoute(location.hash.slice(1));
+      setHash(location.hash);
       setMobile(false);
       window.scrollTo(0, 0);
     };
@@ -245,7 +246,7 @@ function Dashboard({ session }: { session: Session }) {
             <div className="content">
               <ErrorBox error={logout.error} />
               <Suspense fallback={<div className="skeleton" />}>
-                <Page key={id} />
+                <Page key={hash} />
               </Suspense>
             </div>
           </main>

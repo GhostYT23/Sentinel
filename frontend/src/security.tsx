@@ -9,7 +9,7 @@ import {
   useAdmin,
   useRangeChange,
 } from "./api";
-import { Timeline } from "./explore";
+import { HostFilter, Timeline } from "./explore";
 import {
   Panel,
   Field,
@@ -25,21 +25,36 @@ import {
   endpoint,
   absolute,
   age,
+  title,
+  linked,
+  useDebounced,
+  SearchBox,
+  ClearFilters,
 } from "./ui";
-const levels = ["critical", "high", "medium", "low"];
-function Investigation({ d, onClose }: { d: Detection; onClose: () => void }) {
+const severities = ["critical", "high", "medium", "low"].map(
+  (level) => [level, title(level)] as [string, string],
+);
+function Investigation({
+  d,
+  onClose,
+  onAcknowledge,
+}: {
+  d: Detection;
+  onClose: () => void;
+  onAcknowledge: () => void;
+}) {
   const admin = useAdmin();
   const ack = useWrite<object>(
     "detections/" + encodeURIComponent(d.id) + "/ack",
     "POST",
-    onClose,
+    onAcknowledge,
   );
   const e = d.event;
   return (
     <Dialog title="Detection details" onClose={onClose}>
       <div className="line">
         <Severity level={d.rule.severity} />
-        {d.status}
+        {title(d.status)}
       </div>
       <h2>{d.rule.name}</h2>
       <p>{d.rule.description}</p>
@@ -72,13 +87,21 @@ function Investigation({ d, onClose }: { d: Detection; onClose: () => void }) {
 }
 export function Detections({ compact = false }: { compact?: boolean }) {
   const [severity, setSeverity] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(() =>
+    compact ? "" : linked("status", ["open", "acknowledged"]),
+  );
+  const [text, setText] = useState("");
+  const [host, setHost] = useState("");
+  const [notice, notify] = useState("");
+  const filtered = !!(severity || status || text || host);
   const [offset, setOffset] = useState(0);
   const [selected, select] = useState<Detection>();
   useRangeChange(() => setOffset(0));
   const q = useResource<Page<Detection>>("detections", {
     severity,
     status,
+    q: useDebounced(text),
+    host,
     offset,
     limit: compact ? 5 : 30,
   });
@@ -86,13 +109,25 @@ export function Detections({ compact = false }: { compact?: boolean }) {
     <>
       {!compact && (
         <div className="filter">
+          <SearchBox
+            placeholder="Rule, process or endpoint"
+            value={text}
+            onChange={(v) => {
+              setText(v);
+              setOffset(0);
+            }}
+          />
+          <HostFilter
+            value={host}
+            onChange={(v) => {
+              setHost(v);
+              setOffset(0);
+            }}
+          />
           <Field
             label="Severity"
             value={severity}
-            options={[
-              ["", "All severities"],
-              ...levels.map((l) => [l, l] as [string, string]),
-            ]}
+            options={[["", "All severities"], ...severities]}
             onChange={(v) => {
               setSeverity(v);
               setOffset(0);
@@ -111,8 +146,21 @@ export function Detections({ compact = false }: { compact?: boolean }) {
               setOffset(0);
             }}
           />
+          <ClearFilters
+            active={filtered}
+            onClear={() => {
+              setSeverity("");
+              setStatus("");
+              setText("");
+              setHost("");
+              setOffset(0);
+            }}
+          />
         </div>
       )}
+      <p role="status" className="note">
+        {notice}
+      </p>
       <Result query={q}>
         {(data) => (
           <>
@@ -128,9 +176,9 @@ export function Detections({ compact = false }: { compact?: boolean }) {
                         <>
                           <th>Process</th>
                           <th>Endpoint</th>
-                          <th>Status</th>
                         </>
                       )}
+                      <th>Status</th>
                       <th>Time</th>
                     </tr>
                   </thead>
@@ -150,9 +198,9 @@ export function Detections({ compact = false }: { compact?: boolean }) {
                           <>
                             <td>{d.event.process}</td>
                             <td>{endpoint(d.event.dst, d.event.dport)}</td>
-                            <td>{d.status}</td>
                           </>
                         )}
+                        <td>{title(d.status)}</td>
                         <td title={absolute(d.timestamp)}>
                           {age(d.timestamp)}
                         </td>
@@ -162,7 +210,12 @@ export function Detections({ compact = false }: { compact?: boolean }) {
                 </table>
               </div>
             ) : (
-              <Empty message="No matching detections" />
+              <Empty
+                filtered={filtered}
+                message={
+                  filtered ? undefined : "No detections in this time range"
+                }
+              />
             )}
             {!compact && (
               <Pager page={data} offset={offset} setOffset={setOffset} />
@@ -171,7 +224,19 @@ export function Detections({ compact = false }: { compact?: boolean }) {
         )}
       </Result>
       {selected && (
-        <Investigation d={selected} onClose={() => select(undefined)} />
+        <Investigation
+          d={selected}
+          onClose={() => select(undefined)}
+          onAcknowledge={() => {
+            notify(
+              "Acknowledged: " +
+                selected.rule.name +
+                " on " +
+                selected.event.host,
+            );
+            select(undefined);
+          }}
+        />
       )}
     </>
   );
@@ -293,7 +358,7 @@ function Editor({ initial, onClose }: { initial: Rule; onClose: () => void }) {
             <Field
               label="Rule severity"
               value={rule.severity}
-              options={levels}
+              options={severities}
               onChange={(severity) =>
                 edit({ ...rule, severity: severity as Rule["severity"] })
               }
@@ -369,7 +434,7 @@ export function Rules() {
   const [selected, select] = useState<Rule>();
   const q = useResource<Page<Rule>>(
     "rules",
-    { offset, limit: 30 },
+    { offset, limit: 30, sort: "asc" },
     { range: false },
   );
   const admin = useAdmin();
