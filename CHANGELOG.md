@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The timeline of a detection could miss the event that triggered it. It now shows up to 20 host events on each side and marks the trigger.
+- Long rule texts accept line breaks, which the server used to reject. Rule errors name the field to correct, and a new rule with a used ID is no longer reported as an outdated version.
+- Unsaved rule edits ask for confirmation before the drawer closes. Releasing a text selection outside the drawer no longer closes it.
+- A new time range keeps the filters of the page.
+- Search matches an address with its port, as the console displays it.
+- Topology nodes and links open with Enter and Space. Closing a drawer returns the focus to the control that opened it.
+- Agents keep their place in the list. The API sorts `/agents` and `/hosts` by host instead of the latest heartbeat.
+- The topology preview no longer spills out of its panel on large and narrow screens.
+
 ## 0.1.0-beta.2
 
 Upgrade servers before sensors. A 0.1.0-beta.1 server rejects batches that contain connection outcomes. The journal needs no change.
