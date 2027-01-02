@@ -78,3 +78,56 @@ func TestEventPageMatchesFullSort(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchMatchesDisplayedValues(t *testing.T) {
+	v4 := Event{Timestamp: 1, Type: "connect", Src: "192.0.2.1", Sport: 50000, Dst: "203.0.113.42", Dport: 443, Outcome: "closed"}
+	v6 := Event{Timestamp: 1, Type: "connect", Src: "2001:db8::1", Sport: 50000, Dst: "2001:db8::2", Dport: 443}
+	exec := Event{Timestamp: 1, Type: "exec", Process: "worker", PID: 77}
+	for _, tc := range []struct {
+		q    string
+		e    Event
+		want bool
+	}{
+		{"203.0.113.42:443", v4, true},
+		{"113.42", v4, true},
+		{"443", v4, true},
+		{"closed", v4, true},
+		{"established", v4, false},
+		{"203.0.113.42:80", v4, false},
+		{"[2001:db8::2]:443", v6, true},
+		{"2001:db8::2", v6, true},
+		{"[2001:db8::1]:50000", v6, true},
+		{"77", exec, true},
+		{":0", exec, false},
+	} {
+		if got := (Query{Until: 2, Q: tc.q}).match(tc.e); got != tc.want {
+			t.Errorf("search %q in %s: %v", tc.q, tc.e.Type, got)
+		}
+	}
+}
+
+func TestAgentsKeepTheirOrder(t *testing.T) {
+	now := time.UnixMilli(1_000_000)
+	s := &State{retention: time.Hour, agents: map[string]Agent{
+		"a": {Agent: "a", Host: "web"},
+		"b": {Agent: "b", Host: "api"},
+		"c": {Agent: "c", Host: "web"},
+	}}
+	// Whoever reported last must not change the order of the rows.
+	for _, latest := range []string{"a", "b", "c"} {
+		for id, a := range s.agents {
+			a.LastSeen = now.UnixMilli() - 5000
+			if id == latest {
+				a.LastSeen = now.UnixMilli()
+			}
+			s.agents[id] = a
+		}
+		order := ""
+		for _, a := range s.List("agents", Query{Limit: 10, Asc: true}, now).(Page[Agent]).Items {
+			order += a.Agent
+		}
+		if order != "bac" {
+			t.Errorf("%s reported last: order %s", latest, order)
+		}
+	}
+}

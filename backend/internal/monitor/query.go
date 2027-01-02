@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"cmp"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,11 +59,19 @@ func (q Query) match(e Event) bool {
 	}
 	// Checked first so unfiltered scans never format numbers.
 	return q.Q == "" || q.search(
-		e.Host, e.Agent, e.ID, e.Process, e.Container, e.Type, e.Protocol, e.State, e.Src, e.Dst,
+		e.Host, e.Agent, e.ID, e.Process, e.Container, e.Type, e.Protocol, e.State, e.Outcome,
 		strconv.FormatUint(uint64(e.PID), 10),
-		strconv.FormatUint(uint64(e.Dport), 10),
-		strconv.FormatUint(uint64(e.Sport), 10),
+		endpoint(e.Src, e.Sport),
+		endpoint(e.Dst, e.Dport),
 	)
+}
+
+// endpoint matches what the console displays, such as [2001:db8::1]:443.
+func endpoint(ip string, port uint32) string {
+	if ip == "" {
+		return ""
+	}
+	return net.JoinHostPort(ip, strconv.FormatUint(uint64(port), 10))
 }
 
 type Page[T any] struct {
@@ -191,7 +200,7 @@ func (s *State) List(view string, q Query, now time.Time) any {
 			as = append(as, a)
 		}
 		return page(q, as, func(a, b Agent) int {
-			return cmp.Or(cmp.Compare(a.LastSeen, b.LastSeen), cmp.Compare(a.Agent, b.Agent))
+			return cmp.Or(cmp.Compare(a.Host, b.Host), cmp.Compare(a.Agent, b.Agent))
 		})
 	case "detections":
 		ds := []Detection{}
