@@ -1,15 +1,19 @@
-// Disposable loopback-only mTLS sink for the isolated guest. It requires the
-// agent to report the same process executing, connecting and exiting.
+// Disposable loopback-only mTLS sink for the kernel harnesses. In the isolated
+// guest it requires the agent to report the same process executing, connecting
+// and exiting. The native harness judges the recorded events itself.
 package main
 
 import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
+	"flag"
 	"fmt"
 	"log"
 	"net"
 	"os"
+	"path/filepath"
 	"sync"
 
 	v1 "github.com/GhostYT23/Sentinel/backend/gen/v1"
@@ -23,6 +27,18 @@ type sink struct {
 	mu    sync.Mutex
 	ready sync.Once
 	seen  map[uint32]int
+	dir   string
+	out   *json.Encoder // nil unless -events is set
+}
+
+// record appends one JSON line. The caller holds s.mu.
+func (s *sink) record(kind string, value any) {
+	if s.out == nil {
+		return
+	}
+	if err := s.out.Encode(map[string]any{kind: value}); err != nil {
+		log.Fatal(err)
+	}
 }
 
 func (s *sink) Publish(ctx context.Context, b *v1.Batch) (*v1.Receipt, error) {
@@ -32,13 +48,14 @@ func (s *sink) Publish(ctx context.Context, b *v1.Batch) (*v1.Receipt, error) {
 		log.Fatal("unexpected agent")
 	}
 	s.ready.Do(func() {
-		if err := os.WriteFile("/ready", nil, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(s.dir, "ready"), nil, 0600); err != nil {
 			log.Fatal(err)
 		}
 	})
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, e := range b.Events {
+		s.record("event", e)
 		if e.Process != "wget" {
 			continue
 		}
@@ -60,15 +77,28 @@ func (s *sink) Publish(ctx context.Context, b *v1.Batch) (*v1.Receipt, error) {
 			fmt.Println("KERNEL_TEST_OK", e.Pid)
 		}
 	}
+	// After the events, so a reader that sees these counters also has them.
+	s.record("counters", map[string]uint64{"observed": b.Observed, "transmitted": b.Transmitted, "dropped": b.Dropped, "queued": uint64(b.Queued)})
 	return &v1.Receipt{Accepted: uint32(len(b.Events))}, nil
 }
 
 func main() {
-	crt, err := tls.LoadX509KeyPair("/server.crt", "/server.key")
+	dir := flag.String("dir", "/", "directory holding the server credentials and the ready file")
+	events := flag.String("events", "", "file receiving one JSON line per event and per batch of counters")
+	flag.Parse()
+	s := &sink{seen: make(map[uint32]int), dir: *dir}
+	if *events != "" {
+		f, err := os.OpenFile(*events, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+		if err != nil {
+			log.Fatal(err)
+		}
+		s.out = json.NewEncoder(f)
+	}
+	crt, err := tls.LoadX509KeyPair(filepath.Join(*dir, "server.crt"), filepath.Join(*dir, "server.key"))
 	if err != nil {
 		log.Fatal(err)
 	}
-	ca, err := os.ReadFile("/ca.crt")
+	ca, err := os.ReadFile(filepath.Join(*dir, "ca.crt"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -81,6 +111,6 @@ func main() {
 		log.Fatal(err)
 	}
 	g := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{crt}, ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS13})))
-	v1.RegisterIngestServer(g, &sink{seen: make(map[uint32]int)})
+	v1.RegisterIngestServer(g, s)
 	log.Fatal(g.Serve(l))
 }
