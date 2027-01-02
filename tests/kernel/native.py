@@ -50,6 +50,13 @@ def sensor(agent, bounding):
     return ["setpriv", f"--bounding-set={bounding}", "--inh-caps=-all", "--", agent]
 
 
+def flood(port, attempts):
+    """Start many refused connections without waiting for the sensor."""
+    for _ in range(attempts):
+        with socket.socket() as client:
+            client.connect_ex(("127.0.0.1", port))
+
+
 def run(agent, work):
     keys = work / "keys"
     events = work / "events.jsonl"
@@ -92,8 +99,8 @@ def run(agent, work):
     try:
         server = keys / "server"
         start("receiver", [work / "receiver", "-dir", server, "-events", events])
-        daemon = start("sensor", sensor(agent, f"-all,+cap_{CAP_BPF},+cap_{CAP_PERFMON}"),
-                       env={**os.environ, **environment})
+        command = sensor(agent, f"-all,+cap_{CAP_BPF},+cap_{CAP_PERFMON}")
+        daemon = start("sensor", command, env={**os.environ, **environment})
         # The first heartbeat follows attachment and the capability drop.
         wait_for((server / "ready").exists, "the first heartbeat", processes)
 
@@ -144,6 +151,22 @@ def run(agent, work):
         check(len(counters) > before, "no final counters after SIGTERM")
         check(all(c["dropped"] == 0 for c in counters), f"records dropped: {counters[-1]}")
         print(f"OK: dropped == 0 ({counters[-1]['observed']} observed)")
+
+        # A stopped sensor cannot drain the 4 MiB ring, so the kernel must drop and
+        # count. Every attempt is then either delivered or reported as dropped.
+        before = len(counters)
+        daemon = start("sensor", command, env={**os.environ, **environment})
+        wait_for(lambda: len(records(events, "counters")) > before, "the second sensor", processes)
+        daemon.send_signal(signal.SIGSTOP)
+        flood(port, 60_000)
+        daemon.send_signal(signal.SIGCONT)
+        daemon.send_signal(signal.SIGTERM)
+        check(daemon.wait(timeout=20) == 0, f"sensor exit status {daemon.returncode} after overload")
+        last = records(events, "counters")[-1]
+        check(last["observed"] >= 60_000, f"kernel losses are not counted: {last}")
+        check(last["dropped"] > 0 and last["observed"] == last["transmitted"] + last["dropped"],
+              f"counters do not add up: {last}")
+        print(f"OK: overload accounted for, {last['dropped']} of {last['observed']} dropped")
         passed = True
     finally:
         for process in processes.values():
