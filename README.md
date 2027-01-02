@@ -23,9 +23,9 @@ A worker contacts an address on a watch list. The network view identifies the ho
 **Linux x86-64** · Download the console archive and matching checksum from [Releases](https://github.com/GhostYT23/Sentinel/releases). Run these commands from their download directory.
 
 ```sh
-sha256sum -c sentinel-console-v0.1.0-beta.1-linux-amd64.sha256
-tar -xzf sentinel-console-v0.1.0-beta.1-linux-amd64.tar.gz
-cd sentinel-console-v0.1.0-beta.1-linux-amd64
+sha256sum -c sentinel-console-v0.1.0-beta.2-linux-amd64.sha256
+tar -xzf sentinel-console-v0.1.0-beta.2-linux-amd64.tar.gz
+cd sentinel-console-v0.1.0-beta.2-linux-amd64
 ./sentinel -demo -static web
 ```
 
