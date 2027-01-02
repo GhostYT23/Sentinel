@@ -492,6 +492,7 @@ a:not(.brand):hover {
 }
 .mini-map {
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, auto) minmax(55px, 1fr) minmax(0, auto);
   margin: 4px 20px 13px;
   height: calc(clamp(185px, 21vh, 295px) + 35px);
