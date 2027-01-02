@@ -1,4 +1,4 @@
-use crate::{config::Containers, dispatch::Counters, event, platform::HOOKS, proto::Event};
+use crate::{cgroup::Resolver, dispatch::Counters, event, platform::HOOKS, proto::Event};
 use anyhow::{Context, Result, bail};
 use aya::{
     Ebpf, include_bytes_aligned,
@@ -118,7 +118,7 @@ impl Capture {
 
     pub async fn run(
         mut self,
-        containers: &Containers,
+        resolver: &mut Resolver,
         tx: mpsc::Sender<Event>,
         counters: &Counters,
     ) -> Result<()> {
@@ -138,7 +138,7 @@ impl Capture {
                             guard.clear_ready();
                             break;
                         };
-                        counters.enqueue(&tx,event::decode(&record,containers));
+                        counters.enqueue(&tx,event::decode(&record,resolver));
                     }
                 }
             }
@@ -147,7 +147,7 @@ impl Capture {
         }
         drop(self.programs);
         while let Some(record) = self.ring.get_mut().next() {
-            counters.enqueue(&tx, event::decode(&record, containers));
+            counters.enqueue(&tx, event::decode(&record, resolver));
         }
         counters.kernel_loss(self.lost.count());
         Ok(())

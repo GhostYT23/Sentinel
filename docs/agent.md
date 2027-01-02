@@ -50,14 +50,18 @@ Use a regular agent key owned by the service user with mode 0600 or 0400. Use a 
 
 | Event | Always collected | Conditional or absent |
 | --- | --- | --- |
-| exec | Leader PID, task comm, boot-relative event time converted to UTC | Creating TGID as ppid if retained in the fork map |
-| exit | Leader PID and final comm | Creating TGID if retained. Leader exit can precede the last thread. No exit code |
-| connect | Initiating TGID, comm, TCP, SYN_SENT, IPv4 or IPv6 destination and port | Creating TGID if retained. Source IP and port if assigned. No handshake outcome |
+| exec | Leader PID, task comm, boot-relative event time converted to UTC | Creating TGID as ppid if retained in the fork map. Container ID or operator label if the cgroup resolves |
+| exit | Leader PID and final comm | Creating TGID if retained. Container as for exec. Leader exit can precede the last thread. No exit code |
+| connect | Initiating TGID, comm, TCP, SYN_SENT, IPv4 or IPv6 destination and port | Creating TGID if retained. Source IP and port if assigned. Container as for exec. No handshake outcome |
 | fork | Creator and child IDs retained internally | No standalone fork from this sensor. The wire type also supports explicit producers |
 
 The kernel passes fixed 80-byte records through a 4 MiB ring. The creator map has 65,536 LRU entries. An exec that predates attachment is invisible. Creator attribution may differ from the current parent after adoption. A task name is mutable, limited to 15 bytes and normalized to printable characters. An endpoint describes an attempt. Later state changes may occur in unrelated softirq contexts. UDP, command lines, environment, paths and payloads are omitted.
 
-The optional SENTINEL_CONTAINERS file maps observed numeric cgroup IDs to operator-supplied container labels, one pair separated by whitespace per line. Supply a trusted current mapping and restart after changes. IDs can be reused. Without a mapping, container fields stay empty. The sensor does not discover containers through a runtime socket.
+Container IDs come from cgroup v2 only. The cgroup ID recorded by the kernel is the inode of the cgroup directory, so the sensor reads the directory tree at /sys/fs/cgroup, or /sys/fs/cgroup/unified on hybrid hosts, without extra privileges or a runtime socket. It recognizes directories named after a 64-digit container ID, bare or in the docker, cri-containerd, crio and libpod scope forms, and reports the first 12 digits, as `docker ps` does. Nested cgroups inherit the ID. Without a cgroup v2 mount, or when a cgroup cannot be resolved, the container field stays empty.
+
+An unknown cgroup ID triggers a scan, at most once a second, of up to 16,384 directories. IDs are resolved when a record is read and are not filled in later. A very short-lived container can therefore stay unlabelled, as can the first events of a cgroup created just after a scan, and cgroups beyond the limit. Removed cgroups are remembered, up to 65,536 entries, for records still in the ring. Names are taken from the directory tree as found: a user allowed to create cgroups can choose a name that imitates a container. A sensor running in its own cgroup namespace sees only that subtree.
+
+The optional SENTINEL_CONTAINERS file maps observed numeric cgroup IDs to operator-supplied labels, one pair separated by whitespace per line. The operator map wins over a discovered ID. Supply a trusted current mapping and restart after changes.
 
 SENTINEL_QUEUE sets the userspace bound from 1 to 65,536 records, default 4,096. When full, new records are dropped. Counters include failed ring submissions and invalid records. The dispatcher retries transient failures with the same IDs and capped exponential backoff. Invalid batches are discarded and counted. A persistent authentication rejection stops dispatch. Heartbeats carry counters every ten seconds when idle. Counters reset on process restart. SIGTERM detaches probes, drains the ring and allows six seconds for queued delivery. A crash or prolonged outage can lose unconfirmed records. There is no disk spool.
 
