@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -125,6 +126,8 @@ func (a *api) route(w http.ResponseWriter, r *http.Request) {
 			}
 			s = a.auth.login(w, in.Token)
 			if s.role == "" {
+				remote, _, _ := net.SplitHostPort(r.RemoteAddr)
+				slog.Warn("login rejected", "remote", remote)
 				fail(w, 401, "invalid token or session limit reached")
 				return
 			}
