@@ -160,7 +160,11 @@ function Summary({ m }: { m: Metrics }) {
   );
 }
 function AgentHealth() {
-  const q = useResource<Page<Agent>>("agents", { limit: 5 }, { range: false });
+  const q = useResource<Page<Agent>>(
+    "agents",
+    { limit: 5, sort: "asc" },
+    { range: false },
+  );
   return (
     <Panel
       title="Agent health"

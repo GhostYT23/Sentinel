@@ -44,7 +44,7 @@ function HostFilter({
 }) {
   const agents = useResource<Page<Agent>>(
     "agents",
-    { limit: 500 },
+    { limit: 500, sort: "asc" },
     { range: false },
   );
   const hosts = new Set(agents.data?.items.map((a) => a.host));
@@ -390,7 +390,7 @@ export function Agents() {
   const [offset, setOffset] = useState(0);
   const q = useResource<Page<Agent>>(
     "agents",
-    { offset, limit: 30 },
+    { offset, limit: 30, sort: "asc" },
     { range: false },
   );
   const [selected, select] = useState<string>();
