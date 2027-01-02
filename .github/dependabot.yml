@@ -16,7 +16,11 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+  # Stay on the 25.8 LTS line. tests/integration/check.sh pins the same image.
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: clickhouse/clickhouse-server
+        update-types: [version-update:semver-major, version-update:semver-minor]
