@@ -62,7 +62,7 @@ func parse(raw string, now time.Time) (monitor.Query, bool) {
 			q.Process = s
 		case "type":
 			switch s {
-			case "connect", "exec", "fork", "exit":
+			case "connect", "exec", "fork", "exit", "outcome":
 				q.Type = s
 			default:
 				return q, false

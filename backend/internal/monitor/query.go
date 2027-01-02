@@ -20,6 +20,7 @@ type Point struct {
 	Timestamp   int64 `json:"timestamp"`
 	Events      int   `json:"events"`
 	Connections int   `json:"connections"`
+	Processes   int   `json:"processes"` // exec, fork and exit events
 }
 
 type Metrics struct {
@@ -27,6 +28,7 @@ type Metrics struct {
 	Agents      int     `json:"agents"`
 	Processes   int     `json:"processes"`
 	Connections int     `json:"connections"`
+	Failed      int     `json:"failed"` // connections closed before established
 	Detections  int     `json:"detections"`
 	Rate        float64 `json:"rate"`
 	Events      int     `json:"events"`
@@ -200,7 +202,7 @@ func (s *State) List(view string, q Query, now time.Time) any {
 					filter.Q = ""
 				}
 				if filter.match(d.Event) {
-					ds = append(ds, d)
+					ds = append(ds, s.overlay(d))
 				}
 			}
 		}
@@ -211,7 +213,7 @@ func (s *State) List(view string, q Query, now time.Time) any {
 		ranks := newRanking(q, len(s.events.values))
 		latest := make(map[processID]eventRank)
 		for key, e := range s.events.values {
-			if view == "connections" && e.Type != "connect" || !q.match(e) {
+			if view == "connections" && e.Type != "connect" || view == "processes" && e.Type == "outcome" || !q.match(e) {
 				continue
 			}
 			rank := eventRank{key, e.Timestamp}
@@ -265,9 +267,17 @@ func (s *State) Metrics(q Query, now time.Time) Metrics {
 		m.Events++
 		p := &m.Trend[(e.Timestamp-q.Since)/width]
 		p.Events++
-		if e.Type == "connect" {
+		switch e.Type {
+		case "outcome":
+			continue
+		case "connect":
 			p.Connections++
 			m.Connections++
+			if e.Outcome == "closed" {
+				m.Failed++
+			}
+		default:
+			p.Processes++
 		}
 		observed[processID{e.Host, e.PID}] = true
 	}

@@ -173,6 +173,30 @@ func TestQueryValidationAndPagination(t *testing.T) {
 	}
 }
 
+func TestOutcomeFilter(t *testing.T) {
+	s := testState(t)
+	batch := telemetry("one")
+	end := telemetry("end").Events[0]
+	end.Type, end.AttemptId, end.State = "outcome", "one", "CLOSE"
+	batch.Events = append(batch.Events, end)
+	if _, err := s.Publish(t.Context(), batch, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	h := Dashboard(s, true, "", "", nil)
+	for path, want := range map[string]string{
+		"events?type=outcome": `"attempt":"one","outcome":""`,
+		"connections":         `"attempt":"","outcome":"closed"`,
+		"detections":          `"attempt":"","outcome":"closed"`,
+		"metrics":             `"failed":1`,
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/api/"+path, nil))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+}
+
 func TestRefreshAndConcurrentReads(t *testing.T) {
 	s := testState(t)
 	h := Dashboard(s, true, "", "", nil)

@@ -47,6 +47,10 @@ type Event struct {
 	Dst       string  `json:"dst"`
 	Dport     uint32  `json:"dport"`
 	State     string  `json:"state"`
+	// Attempt names the connect event that an outcome settles.
+	Attempt string `json:"attempt"`
+	// Outcome is set on connect events in the projection only, never journaled.
+	Outcome string `json:"outcome"`
 }
 
 type Agent struct {
@@ -169,13 +173,16 @@ func normalize(b *v1.Batch, now time.Time, retention time.Duration) (Agent, []Ev
 			Dst:       r.Dst,
 			Dport:     r.Dport,
 			State:     r.State,
+			Attempt:   r.AttemptId,
 		}
 		var ok bool
 		switch r.Type {
 		case "connect":
-			ok = e.endpoints()
+			ok = e.Attempt == "" && e.endpoints()
+		case "outcome":
+			ok = ID.MatchString(e.Attempt) && (e.State == "ESTABLISHED" || e.State == "CLOSE") && e.endpoints()
 		case "exec", "fork", "exit":
-			ok = !e.hasNetworkFields()
+			ok = e.Attempt == "" && !e.hasNetworkFields()
 		}
 		if !ok {
 			return Agent{}, nil, ErrInvalid
