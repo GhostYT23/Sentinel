@@ -199,7 +199,7 @@ paths:
           $ref: '#/components/responses/Error'
   /agents:
     get:
-      summary: List agents
+      summary: List agents by host
       parameters:
       - $ref: '#/components/parameters/limit'
       - $ref: '#/components/parameters/offset'
