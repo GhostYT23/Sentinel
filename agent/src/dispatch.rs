@@ -302,7 +302,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_millis() as i64;
-        for kind in ["exec", "connect"] {
+        let attempt = uuid::Uuid::new_v4().to_string();
+        for kind in ["exec", "connect", "outcome"] {
             let mut event = Event {
                 id: uuid::Uuid::new_v4().to_string(),
                 schema_version: 1,
@@ -312,11 +313,19 @@ mod tests {
                 process: "sentinel-test".into(),
                 ..Default::default()
             };
-            if kind == "connect" {
+            if kind != "exec" {
                 event.protocol = "tcp".into();
                 event.dst = "203.0.113.42".into();
                 event.dport = 9876;
                 event.state = "SYN_SENT".into();
+            }
+            match kind {
+                "connect" => event.id = attempt.clone(),
+                "outcome" => {
+                    event.attempt_id = attempt.clone();
+                    event.state = "CLOSE".into();
+                }
+                _ => {}
             }
             counters.enqueue(&tx, Some(event));
         }
@@ -325,7 +334,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(counters.transmitted.load(Relaxed), 2);
+        assert_eq!(counters.transmitted.load(Relaxed), 3);
         assert_eq!(counters.unconfirmed(), 0);
     }
 }
