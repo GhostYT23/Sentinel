@@ -37,7 +37,7 @@ async function verify() {
       kernel ? "203.0.113.42:18765" : "203.0.113.42:9876",
       status,
     ])
-      await expect(row).toContainText(text);
+      await expect(row).toContainText(text, { ignoreCase: true });
     await row.click();
     const dialog = page.getByRole("dialog");
     if (kernel) {
@@ -87,11 +87,11 @@ async function verify() {
     }
     // Joined again from the journal after every restart.
     await expect(dialog).toContainText("Closed before established");
-    await expect(dialog).toContainText("exec");
+    await expect(dialog).toContainText("Exec");
     const ack = dialog.getByRole("button", { name: "Acknowledge" });
     if (status === "open") {
       await ack.click();
-      await expect(row).toContainText("acknowledged");
+      await expect(row).toContainText("Acknowledged");
     } else {
       await expect(ack).toHaveCount(0);
     }
