@@ -1,13 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta.2
 
-- Fix the server failing to restart once its journal grew past roughly 300,000 events. The restart queries sorted every stored payload and exceeded their memory budget. No data was lost and the journal needs no change. The beta is affected.
-- Report whether each TCP attempt was established or closed first, from the kernel to the console. The API adds `outcome` to connections and detections, `attempt` to outcome events, a `failed` metric and per-bucket `processes`. Upgrade servers before sensors, because an older server rejects batches that contain outcomes.
-- Log rejected sign-ins with the remote address and rejected sensors with their verified certificate name.
-- Fix the sensor exiting right after startup on Linux 5.15 to 5.18 when unprivileged BPF is disabled, a common distribution default. It read its loss counter through a call that those kernels refuse once capabilities are dropped. The beta is affected.
-- Run the real sensor against the host kernel, locally with `tests/kernel/native.py` and in CI on Ubuntu 22.04 and 24.04 runners. CI also boots Linux 5.15, the oldest supported kernel, in QEMU.
-- The sensor labels events with container IDs resolved from cgroup v2, without a runtime socket. An operator cgroup mapping takes precedence.
+Upgrade servers before sensors. A 0.1.0-beta.1 server rejects batches that contain connection outcomes. The journal needs no change.
+
+### Fixed
+
+- The sensor exited right after startup on Linux 5.15 to 5.18 when unprivileged BPF is disabled, a common distribution default. It read its loss counter through a call that those kernels refuse once capabilities are dropped.
+- The server failed to restart once its journal grew past roughly 300,000 events. The restart queries sorted every stored payload and exceeded their memory budget. No data was lost.
+
+### Added
+
+- The outcome of each TCP attempt, established or closed first, from the kernel to the console. The API adds `outcome` to connections and detections, `attempt` to outcome events, a `failed` metric and per-bucket `processes`.
+- Container IDs resolved from cgroup v2, without a runtime socket. An operator cgroup mapping takes precedence.
+- Log lines for rejected sign-ins, with the remote address, and for rejected sensors, with their verified certificate name.
+
+### Verification
+
+- CI runs the real sensor on the kernels of Ubuntu 22.04 and 24.04 runners and boots Linux 5.15, the oldest supported kernel, in QEMU. `tests/kernel/native.py` runs the same checks locally.
 
 ## 0.1.0-beta.1
 
