@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import {
   useResource,
+  useRangeChange,
   type Agent,
   type Page,
   type Telemetry,
@@ -188,6 +189,7 @@ function Explorer({ processes = false }: { processes?: boolean }) {
     freeze(undefined);
     setOffset(0);
   }
+  useRangeChange(reset);
   return (
     <>
       <div className="filter">

@@ -7,6 +7,7 @@ import {
   useResource,
   useWrite,
   useAdmin,
+  useRangeChange,
 } from "./api";
 import { Activity } from "./explore";
 import {
@@ -85,6 +86,7 @@ export function Detections({ compact = false }: { compact?: boolean }) {
   const [status, setStatus] = useState("");
   const [offset, setOffset] = useState(0);
   const [selected, select] = useState<Detection>();
+  useRangeChange(() => setOffset(0));
   const q = useResource<Page<Detection>>("detections", {
     severity,
     status,
