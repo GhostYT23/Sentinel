@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Telemetry } from "./api";
 import { organize, tally, noneEstablished } from "./graph";
-import { treeOrder } from "./explore";
+import { surrounding, treeOrder } from "./explore";
 import { endpoint, absolute, outcomeText } from "./ui";
 const event: Telemetry = {
   agent: "a",
@@ -107,4 +107,18 @@ it("distinguishes IPv6 and unknown endpoints and labels UTC timestamps", () => {
   expect(endpoint("2001:db8::1", 443)).toBe("[2001:db8::1]:443");
   expect(endpoint("", 0)).toBe("—");
   expect(absolute(1000)).toBe("1970-01-01 00:00:01.000 UTC");
+});
+describe("events around a trigger", () => {
+  const at = (id: string, timestamp: number) => ({ ...event, id, timestamp });
+  const ids = (events: Telemetry[]) => events.map((e) => e.id).join(" ");
+  const trigger = at("t", 50);
+  it("keeps the nearest events of each side in order, without duplicates", () => {
+    const past = [trigger, at("c", 50), at("b", 40), at("a", 30)];
+    const next = [at("c", 50), trigger, at("x", 60), at("y", 70), at("z", 80)];
+    expect(ids(surrounding(trigger, [...past, ...next], 2))).toBe("b c t x y");
+  });
+  it("shows the trigger even when the server no longer returns it", () => {
+    expect(ids(surrounding(trigger, [], 2))).toBe("t");
+    expect(ids(surrounding(trigger, [at("x", 60)], 2))).toBe("t x");
+  });
 });

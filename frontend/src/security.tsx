@@ -9,7 +9,7 @@ import {
   useAdmin,
   useRangeChange,
 } from "./api";
-import { Activity } from "./explore";
+import { Timeline } from "./explore";
 import {
   Panel,
   Field,
@@ -66,18 +66,7 @@ function Investigation({ d, onClose }: { d: Detection; onClose: () => void }) {
       <ErrorBox error={ack.error} />
       <EventFacts event={e} />
       <h3>Investigation timeline</h3>
-      <p>
-        First 30 host events within a minute of the observation on either side.
-      </p>
-      <Activity
-        all
-        params={{
-          host: e.host,
-          since: e.timestamp - 60000,
-          until: e.timestamp + 60000,
-          sort: "asc",
-        }}
-      />
+      <Timeline trigger={e} />
     </Dialog>
   );
 }
