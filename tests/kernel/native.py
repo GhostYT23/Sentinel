@@ -1,8 +1,10 @@
 """Run the real sensor against the host kernel. Root, disposable machines only."""
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import secrets
 import signal
 import socket
 import subprocess
@@ -11,6 +13,7 @@ import tempfile
 import time
 
 CAP_PERFMON, CAP_BPF = 38, 39
+BUSYBOX = "busybox@sha256:ab3c17bffe320906cb217e1ef8d840a2c188a4a133b53216f6f10acb6360981d"
 
 
 def check(condition, message):
@@ -57,7 +60,40 @@ def flood(port, attempts):
             client.connect_ex(("127.0.0.1", port))
 
 
-def run(agent, work):
+def cgroup_root():
+    for root in (Path("/sys/fs/cgroup"), Path("/sys/fs/cgroup/unified")):
+        if (root / "cgroup.controllers").is_file():
+            return root
+    check(False, "no cgroup v2 mount")
+
+
+@contextmanager
+def container_cgroup():
+    """A cgroup named like a Docker container on a systemd host."""
+    container = secrets.token_hex(32)
+    path = cgroup_root() / f"docker-{container}.scope"
+    path.mkdir()
+    try:
+        yield path, container[:12]
+    finally:
+        path.rmdir()
+
+
+@contextmanager
+def docker_container(port):
+    """A real container that keeps connecting to its own, closed loopback port."""
+    script = f"while :; do wget -q -T 1 -O /dev/null http://127.0.0.1:{port}; sleep 0.2; done"
+    container = subprocess.run(
+        ["docker", "run", "-d", "--network", "none", BUSYBOX, "sh", "-c", script],
+        check=True, stdout=subprocess.PIPE, text=True,
+    ).stdout.strip()
+    try:
+        yield container[:12]
+    finally:
+        subprocess.run(["docker", "rm", "-f", container], check=True, capture_output=True)
+
+
+def run(agent, work, docker):
     keys = work / "keys"
     events = work / "events.jsonl"
     subprocess.run(["scripts/lab-keys.sh", keys], check=True, capture_output=True)
@@ -117,35 +153,67 @@ def run(agent, work):
             closed.bind(("127.0.0.1", 0))
             port = closed.getsockname()[1]
             code = f"import socket; socket.socket().connect_ex(('127.0.0.1', {port}))"
-            clients = []
-            for _ in range(3):
-                client = subprocess.Popen([sys.executable, "-c", code])
+
+            def connect(cgroup=None):
+                # Joining before exec puts every record of the client in the cgroup.
+                join = cgroup and (lambda: (cgroup / "cgroup.procs").write_text("0"))
+                client = subprocess.Popen([sys.executable, "-c", code], preexec_fn=join)
                 check(client.wait(timeout=10) == 0, "client process failed")
-                clients.append(client.pid)
-        check(len(set(clients)) == 3, f"client PIDs are not distinct: {clients}")
+                return client.pid
 
-        def observed(pid):
-            return [e for e in records(events, "event") if e.get("pid") == pid]
+            def observed(pid):
+                return [e for e in records(events, "event") if e.get("pid") == pid]
 
-        wait_for(lambda: all({"exec", "connect", "exit"} <= {e["type"] for e in observed(pid)}
-                             for pid in clients),
-                 f"exec, connect and exit of PIDs {clients}", processes)
+            def complete(pids):
+                wait_for(lambda: all({"exec", "connect", "exit"} <= {e["type"] for e in observed(pid)}
+                                     for pid in pids),
+                         f"exec, connect and exit of PIDs {pids}", processes)
+
+            clients = {connect(): "" for _ in range(3)}
+            check(len(clients) == 3, f"client PIDs are not distinct: {clients}")
+            complete(clients)
+
+            with container_cgroup() as (cgroup, container):
+                # The first records can miss the rate-limited scan, and stay unlabelled.
+                deadline = time.monotonic() + 15
+                labels = set()
+                while container not in labels:
+                    check(time.monotonic() < deadline, f"container {container} never resolved")
+                    early = connect(cgroup)
+                    complete([early])
+                    labels = {e.get("container", "") for e in observed(early)}
+                    check(labels <= {"", container}, f"wrong container for PID {early}: {labels}")
+                    time.sleep(0.2)
+                pid = connect(cgroup)
+                clients[pid] = container
+                complete([pid])
+
+            if docker:
+                with docker_container(port) as container:
+                    wait_for(lambda: any(e["type"] == "connect" and e.get("dport") == port
+                                         and e.get("container") == container
+                                         for e in records(events, "event")),
+                             f"a connection from Docker container {container}", processes)
+                    print(f"OK: Docker container {container} identified")
 
         before = len(records(events, "counters"))
         daemon.send_signal(signal.SIGTERM)
         check(daemon.wait(timeout=10) == 0, f"sensor exit status {daemon.returncode} after SIGTERM")
         print("OK: SIGTERM exits 0")
 
-        for pid in clients:
+        for pid, container in clients.items():
             seen = observed(pid)
             check(sorted(e["type"] for e in seen) == ["connect", "exec", "exit"],
                   f"unexpected events for PID {pid}: {seen}")
             check(all(e.get("ppid") == os.getpid() for e in seen),
                   f"PID {pid} does not have the harness {os.getpid()} as ppid: {seen}")
-            connect = next(e for e in seen if e["type"] == "connect")
-            check((connect.get("protocol"), connect.get("dst"), connect.get("dport"))
-                  == ("tcp", "127.0.0.1", port), f"wrong endpoint for PID {pid}: {connect}")
-            print(f"OK: PID {pid} exec, connect 127.0.0.1:{port}, exit, ppid {os.getpid()}")
+            check(all(e.get("container", "") == container for e in seen),
+                  f"PID {pid} is not in container {container!r}: {seen}")
+            attempt = next(e for e in seen if e["type"] == "connect")
+            check((attempt.get("protocol"), attempt.get("dst"), attempt.get("dport"))
+                  == ("tcp", "127.0.0.1", port), f"wrong endpoint for PID {pid}: {attempt}")
+            print(f"OK: PID {pid} exec, connect 127.0.0.1:{port}, exit, ppid {os.getpid()}, "
+                  f"container {container or 'none'}")
 
         counters = records(events, "counters")
         check(len(counters) > before, "no final counters after SIGTERM")
@@ -181,11 +249,12 @@ def run(agent, work):
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("agent", type=Path)
+parser.add_argument("--docker", action="store_true", help="also identify a real Docker container")
 args = parser.parse_args()
 check(os.geteuid() == 0, "run as root")
 # Turn a cancelled run into an exception so that cleanup still happens.
 signal.signal(signal.SIGTERM, lambda *_: sys.exit("interrupted"))
 print("kernel", os.uname().release, flush=True)
 with tempfile.TemporaryDirectory() as folder:
-    run(str(args.agent.resolve(strict=True)), Path(folder))
+    run(str(args.agent.resolve(strict=True)), Path(folder), args.docker)
 print("NATIVE_TEST_OK")

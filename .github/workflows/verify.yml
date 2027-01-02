@@ -92,7 +92,7 @@ jobs:
           make generate
           (cd agent && cargo build --locked --release)
       - name: Run the sensor on the runner kernel
-        run: sudo env "PATH=$PATH" python3 tests/kernel/native.py agent/target/release/sentinel-agent
+        run: sudo env "PATH=$PATH" python3 tests/kernel/native.py --docker agent/target/release/sentinel-agent
       - name: Boot the oldest supported kernel
         if: matrix.runner == 'ubuntu-22.04'
         run: |
