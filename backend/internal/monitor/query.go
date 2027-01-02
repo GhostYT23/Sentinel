@@ -46,7 +46,21 @@ func (q Query) search(fields ...string) bool {
 	return false
 }
 func (q Query) match(e Event) bool {
-	return q.includes(e.Timestamp) && (q.Host == "" || q.Host == e.Host) && (q.Process == "" || q.Process == e.Process) && (q.Container == "" || q.Container == e.Container) && (q.Type == "" || q.Type == e.Type) && (q.PID == 0 || q.PID == e.PID) && (q.Q == "" || q.search(e.Host, e.Agent, e.ID, e.Process, e.Container, e.Type, e.Protocol, e.State, e.Src, e.Dst, strconv.Itoa(int(e.PID)), strconv.Itoa(int(e.Dport)), strconv.Itoa(int(e.Sport))))
+	if !q.includes(e.Timestamp) ||
+		q.Host != "" && q.Host != e.Host ||
+		q.Process != "" && q.Process != e.Process ||
+		q.Container != "" && q.Container != e.Container ||
+		q.Type != "" && q.Type != e.Type ||
+		q.PID != 0 && q.PID != e.PID {
+		return false
+	}
+	// Checked first so unfiltered scans never format numbers.
+	return q.Q == "" || q.search(
+		e.Host, e.Agent, e.ID, e.Process, e.Container, e.Type, e.Protocol, e.State, e.Src, e.Dst,
+		strconv.FormatUint(uint64(e.PID), 10),
+		strconv.FormatUint(uint64(e.Dport), 10),
+		strconv.FormatUint(uint64(e.Sport), 10),
+	)
 }
 
 type Page[T any] struct {

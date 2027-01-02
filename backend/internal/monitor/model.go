@@ -3,19 +3,19 @@ package monitor
 
 import (
 	"errors"
-	"google.golang.org/protobuf/proto"
 	"net/netip"
 	"regexp"
-	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	v1 "github.com/GhostYT23/Sentinel/backend/gen/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
 	MaxMessage = 1 << 20
+	MaxBatch   = 256
 	MaxAgents  = 1024
 	MaxRules   = 64
 	MaxEvents  = 50000
@@ -84,38 +84,100 @@ func address(s string) (string, bool) {
 	return ip.Unmap().String(), true
 }
 
-func normalize(b *v1.Batch, now time.Time, retention time.Duration) (Agent, []Event, error) {
-	if b == nil || !ID.MatchString(b.Agent) || !ID.MatchString(b.Host) || !printable(b.Version, 64) || len(b.Capabilities) > 32 || b.Queued > b.Capacity || len(b.Events) > 256 || proto.Size(b) > MaxMessage {
-		return Agent{}, nil, ErrInvalid
+func validHeader(b *v1.Batch) bool {
+	if b == nil || !ID.MatchString(b.Agent) || !ID.MatchString(b.Host) || !printable(b.Version, 64) {
+		return false
+	}
+	if len(b.Capabilities) > 32 || b.Queued > b.Capacity || len(b.Events) > MaxBatch || proto.Size(b) > MaxMessage {
+		return false
 	}
 	for _, s := range b.Capabilities {
 		if !printable(s, 64) {
-			return Agent{}, nil, ErrInvalid
+			return false
 		}
 	}
-	a := Agent{b.Agent, b.Host, b.Version, append([]string{}, b.Capabilities...), b.Observed, b.Transmitted, b.Dropped, b.Queued, b.Capacity, b.Uptime, true, now.UnixMilli()}
+	return true
+}
+
+func validEvent(r *v1.Event, now time.Time, retention time.Duration) bool {
+	if r == nil || !ID.MatchString(r.Id) || r.SchemaVersion != 1 || r.Pid == 0 {
+		return false
+	}
+	// Tolerate modest clock skew, but never store rows that are already expired.
+	if r.TimestampMs <= now.Add(-retention).UnixMilli() || r.TimestampMs > now.Add(time.Minute).UnixMilli() {
+		return false
+	}
+	return printable(r.Process, 64) && printable(r.Container, 128) && printable(r.State, 32)
+}
+
+// endpoints canonicalizes both addresses. An unknown source stays empty.
+func (e *Event) endpoints() bool {
+	if e.Protocol != "tcp" || e.Dport == 0 || e.Dport > 65535 || e.Sport > 65535 {
+		return false
+	}
+	var ok bool
+	if e.Dst, ok = address(e.Dst); !ok {
+		return false
+	}
+	if e.Src != "" {
+		e.Src, ok = address(e.Src)
+	}
+	return ok
+}
+
+func (e *Event) hasNetworkFields() bool {
+	return e.Src != "" || e.Dst != "" || e.Protocol != "" || e.State != "" || e.Sport != 0 || e.Dport != 0
+}
+
+// normalize rejects the whole batch on the first invalid record.
+func normalize(b *v1.Batch, now time.Time, retention time.Duration) (Agent, []Event, error) {
+	if !validHeader(b) {
+		return Agent{}, nil, ErrInvalid
+	}
+	a := Agent{
+		Agent:        b.Agent,
+		Host:         b.Host,
+		Version:      b.Version,
+		Capabilities: append([]string{}, b.Capabilities...),
+		Observed:     b.Observed,
+		Transmitted:  b.Transmitted,
+		Dropped:      b.Dropped,
+		Queued:       b.Queued,
+		Capacity:     b.Capacity,
+		Uptime:       b.Uptime,
+		Online:       true,
+		LastSeen:     now.UnixMilli(),
+	}
 	out := make([]Event, 0, len(b.Events))
 	for _, r := range b.Events {
-		if r == nil || !ID.MatchString(r.Id) || r.SchemaVersion != 1 || r.TimestampMs <= now.Add(-retention).UnixMilli() || r.TimestampMs > now.Add(time.Minute).UnixMilli() || r.Pid == 0 || !printable(r.Process, 64) || !printable(r.Container, 128) || !printable(r.State, 32) {
+		if !validEvent(r, now, retention) {
 			return Agent{}, nil, ErrInvalid
 		}
-		e := Event{r.Id, r.Type, r.TimestampMs, b.Host, b.Agent, r.Pid, r.Ppid, r.Process, r.Container, r.Protocol, r.Src, r.Sport, r.Dst, r.Dport, r.State}
+		e := Event{
+			ID:        r.Id,
+			Type:      r.Type,
+			Timestamp: r.TimestampMs,
+			Host:      b.Host,
+			Agent:     b.Agent,
+			PID:       r.Pid,
+			PPID:      r.Ppid,
+			Process:   r.Process,
+			Container: r.Container,
+			Protocol:  r.Protocol,
+			Src:       r.Src,
+			Sport:     r.Sport,
+			Dst:       r.Dst,
+			Dport:     r.Dport,
+			State:     r.State,
+		}
+		var ok bool
 		switch r.Type {
 		case "connect":
-			var ok bool
-			if e.Dst, ok = address(r.Dst); !ok || r.Protocol != "tcp" || r.Dport == 0 || r.Dport > 65535 || r.Sport > 65535 {
-				return Agent{}, nil, ErrInvalid
-			}
-			if r.Src != "" {
-				if e.Src, ok = address(r.Src); !ok {
-					return Agent{}, nil, ErrInvalid
-				}
-			}
+			ok = e.endpoints()
 		case "exec", "fork", "exit":
-			if strings.Join([]string{r.Src, r.Dst, r.Protocol, r.State}, "") != "" || r.Sport != 0 || r.Dport != 0 {
-				return Agent{}, nil, ErrInvalid
-			}
-		default:
+			ok = !e.hasNetworkFields()
+		}
+		if !ok {
 			return Agent{}, nil, ErrInvalid
 		}
 		out = append(out, e)

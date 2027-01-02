@@ -62,7 +62,18 @@ type State struct {
 }
 
 func Open(ctx context.Context, db Journal, retention time.Duration) (*State, error) {
-	s := &State{writers: make(chan struct{}, 1), journal: db, retention: retention, agents: make(map[string]Agent), rules: make(map[string]Rule), events: newRing[Event](MaxEvents), alerts: newRing[Detection](MaxAlerts), windows: make(map[identity]window), refs: make(map[identity]int), changed: make(chan struct{})}
+	s := &State{
+		writers:   make(chan struct{}, 1),
+		journal:   db,
+		retention: retention,
+		agents:    make(map[string]Agent),
+		rules:     make(map[string]Rule),
+		events:    newRing[Event](MaxEvents),
+		alerts:    newRing[Detection](MaxAlerts),
+		windows:   make(map[identity]window),
+		refs:      make(map[identity]int),
+		changed:   make(chan struct{}),
+	}
 	s.apply(Change{Rules: defaults()})
 	if db != nil {
 		c, err := db.Load(ctx)
@@ -77,7 +88,12 @@ func Open(ctx context.Context, db Journal, retention time.Duration) (*State, err
 func (s *State) Healthy(ctx context.Context) bool {
 	return s.journal == nil || s.journal.Ping(ctx) == nil
 }
-func (s *State) Changed() <-chan struct{} { s.mu.RLock(); defer s.mu.RUnlock(); return s.changed }
+
+func (s *State) Changed() <-chan struct{} {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.changed
+}
 
 // Keep slow database writes outside the read lock. A single admission slot
 // serializes modifications and provides backpressure to retrying gRPC clients.

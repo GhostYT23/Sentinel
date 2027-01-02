@@ -31,9 +31,45 @@ type Detection struct {
 
 func defaults() []Rule {
 	return []Rule{
-		{"destination-policy", "Restricted destination", "A TCP connection targeted an address on the watch list.", "high", true, 1, "destination", "203.0.113.42", "The default documentation IP illustrates a local deny policy. Replace it with a site-specific address.", "Lab networks can deliberately route documentation addresses.", "Check the destination owner, source process and applicable egress policy."},
-		{"database-egress", "Unexpected database egress", "A database process initiated a TCP connection.", "medium", true, 1, "process", "postgres", "Database workloads often have restricted outbound access.", "Replication, backups and extensions may initiate legitimate connections.", "Review configured replicas and compare the endpoint to recent database changes."},
-		{"connection-burst", "Connection burst", "A process reached the configured number of TCP attempts in 60 seconds.", "low", true, 1, "burst", "20", "A sudden burst can indicate an unhealthy retry loop.", "Traffic peaks and short-lived worker pools commonly produce bursts.", "Inspect the destinations and check service errors around this time."},
+		{
+			ID:             "destination-policy",
+			Name:           "Restricted destination",
+			Description:    "A TCP connection targeted an address on the watch list.",
+			Severity:       "high",
+			Enabled:        true,
+			Version:        1,
+			Kind:           "destination",
+			Value:          "203.0.113.42",
+			Rationale:      "The default documentation IP illustrates a local deny policy. Replace it with a site-specific address.",
+			FalsePositives: "Lab networks can deliberately route documentation addresses.",
+			Investigation:  "Check the destination owner, source process and applicable egress policy.",
+		},
+		{
+			ID:             "database-egress",
+			Name:           "Unexpected database egress",
+			Description:    "A database process initiated a TCP connection.",
+			Severity:       "medium",
+			Enabled:        true,
+			Version:        1,
+			Kind:           "process",
+			Value:          "postgres",
+			Rationale:      "Database workloads often have restricted outbound access.",
+			FalsePositives: "Replication, backups and extensions may initiate legitimate connections.",
+			Investigation:  "Review configured replicas and compare the endpoint to recent database changes.",
+		},
+		{
+			ID:             "connection-burst",
+			Name:           "Connection burst",
+			Description:    "A process reached the configured number of TCP attempts in 60 seconds.",
+			Severity:       "low",
+			Enabled:        true,
+			Version:        1,
+			Kind:           "burst",
+			Value:          "20",
+			Rationale:      "A sudden burst can indicate an unhealthy retry loop.",
+			FalsePositives: "Traffic peaks and short-lived worker pools commonly produce bursts.",
+			Investigation:  "Inspect the destinations and check service errors around this time.",
+		},
 	}
 }
 
@@ -114,5 +150,11 @@ func (r Rule) match(e Event, count int) (Detection, bool) {
 		return Detection{}, false
 	}
 	id := sha256.Sum256([]byte(e.key() + ":" + r.ID + ":" + strconv.FormatUint(uint64(r.Version), 10)))
-	return Detection{hex.EncodeToString(id[:16]), e.Timestamp, "open", r, e}, true
+	return Detection{
+		ID:        hex.EncodeToString(id[:16]),
+		Timestamp: e.Timestamp,
+		Status:    "open",
+		Rule:      r,
+		Event:     e,
+	}, true
 }
