@@ -5,6 +5,7 @@ Protect the integrity of evidence, availability of monitoring, confidentiality o
 | Boundary | Threat | Implemented control | Residual risk and owner action |
 | --- | --- | --- | --- |
 | Process to kernel probe | Untrusted names, event floods, accidental payload capture | Fixed metadata record, bounded ring, drop counter, no argv or payload reads | A compromised kernel can hide events. Investigate losses and protect the kernel |
+| Cgroup tree to sensor | A delegated user names a cgroup after a container to mislabel its own events | Exact runtime name forms, host and agent identity unaffected, no symlinks, bounded scans | Container IDs are a hint for investigation. Restrict cgroup delegation where they matter |
 | Probe to sensor | Wrong layout, excess authority | Architecture, kernel, tracefs and capability checks, verifier, capability drop | Protect installed binaries, maps and pre-attachment configuration |
 | Sensor to service | Impersonation, replay, resource pressure | Server certificate validation, client CA and exact CN and DNS SAN match, size, admission and time limits | A compromised agent can lie about its own host. Rotate the key and issuer when necessary |
 | Service to database | Injection, theft, unauthorized reads | Static SQL and bound values, JSONEachRow encoding, private network, scoped grants | Lab link uses opt-in HTTP. Use verified TLS outside the isolated lab. Encrypt disks and backups |
