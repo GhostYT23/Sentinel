@@ -6,6 +6,7 @@ The sensor loads four tracepoints using Aya. Clang emits a little-endian eBPF ob
 | --- | --- |
 | Debian x86-64 6.12.117, tracefs and BPF enabled | Tested in a disposable QEMU guest |
 | Other x86-64 Linux 5.15+ kernels | Candidates subject to tracepoint layout checks, verifier and local security policy |
+| Ubuntu 24.04 hosted runner, kernel 7.0.0-1020-azure, and Ubuntu 22.04 hosted runner, kernel 6.8.0-1077-azure | [Host kernel test passed in CI](https://github.com/GhostYT23/Sentinel/actions/runs/53221863062). Runner kernels change, so each run prints its own |
 | Missing tracefs, capabilities or compatible field offsets | Fails startup with diagnostics |
 | Linux before 5.15, other architectures and non-Linux hosts | Unsupported |
 
@@ -13,7 +14,7 @@ BTF is unnecessary because the probes read checked tracepoint fields and helper 
 
 ## Local setup
 
-Install a stable Rust toolchain supporting edition 2024, Clang with the BPF target, and protoc 3.15 or newer. From the repository root run `make agent`. Run the resulting file under a dedicated service identity on an authorized host. Its preflight command is `agent/target/release/sentinel-agent --check`. The service needs read access to tracefs directory entries and the id and format files for sched_process_fork, sched_process_exec, sched_process_exit under sched and inet_sock_set_state under sock. Restrict grants to these paths. The actual run loads and attaches the programs, sets no_new_privs and clears effective, permitted and inheritable capabilities before establishing network connections.
+Install a stable Rust toolchain supporting edition 2024, Clang with the BPF target, and protoc 3.12 or newer. From the repository root run `make agent`. Run the resulting file under a dedicated service identity on an authorized host. Its preflight command is `agent/target/release/sentinel-agent --check`. The service needs read access to tracefs directory entries and the id and format files for sched_process_fork, sched_process_exec, sched_process_exit under sched and inet_sock_set_state under sock. Restrict grants to these paths. The actual run loads and attaches the programs, sets no_new_privs and clears effective, permitted and inheritable capabilities before establishing network connections.
 
 Start the [local TLS stack](deployment.md) first. Install only the contents of .local/pki/agent in the sensor's private credential directory. Never provision the signing key or dashboard credentials to the sensor. For example, a systemd unit can use these settings after installing the binary and provisioning the sentinel account. Adjust the paths for your distribution.
 

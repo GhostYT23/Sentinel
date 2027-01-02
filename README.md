@@ -87,7 +87,7 @@ The [verification ledger](docs/verification.md) records the tested kernel, datab
 
 Use only on systems you are authorized to observe. Probes omit application payloads, arguments, environment variables and credentials. Process names and addresses still require protection. Each real sensor must match its certificate identity. The browser receives a short-lived session and server-enforced role. See the [threat model](docs/security/threat-model.md), [security review](docs/security/audit.md) and [security reporting instructions](SECURITY.md).
 
-- The tested kernel is Debian 6.12.117 on x86-64. Other compatible kernels require verification. There is no UDP capture.
+- Tested kernels are Debian 6.12.117 and the Ubuntu 6.8 and 7.0 builds of the CI runners, all x86-64. Other compatible kernels require verification. There is no UDP capture.
 - SYN_SENT measures attempts. A successful handshake or malicious intent cannot be inferred. PID reuse, missing events and attachment time limit process reconstruction. Container labels require a current operator mapping.
 - One writer serves one trust domain. The console projects 50,000 recent events and 5,000 detections. The graph samples up to 500 attempts with at most 12 nodes per column. [Storage and retention](docs/backend.md) describe recovery and access to older rows.
 - The queue is volatile. Long outages can cause loss. Sessions use shared role credentials. This beta has no multi-tenant isolation or high-availability failover.

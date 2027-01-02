@@ -4,6 +4,8 @@
 
 The [kernel-to-browser harness](agent.md#kernel-to-browser-test) passed with Debian Linux 6.12.117 in QEMU TCG, the actual Rust sensor, Go, a standalone ClickHouse 25.8.33.6 instance and Chromium. A local connection refusal triggered the destination policy. One run recorded 21 events, all transmitted with zero dropped. PID 160 linked the wget exec, TCP attempt and exit. After Go restarted, the browser checked the counters and administrator acknowledgment. After a second restart, a viewer saw the persisted decision. This validates the guest path on one kernel. Native host overhead and systemd remain untested.
 
+The [host kernel test](agent.md#run-the-sensor-on-the-host-kernel) runs in CI on real runner kernels. It [passed on 6.8.0-1077-azure and 7.0.0-1020-azure](https://github.com/GhostYT23/Sentinel/actions/runs/53221863062) with only CAP_BPF and CAP_PERFMON. Each of three clients was linked to one exec, one TCP attempt and one exit, with zero dropped records.
+
 ## Tagged 0.1.0-beta.1
 
 At release time the sensor and durable pipeline were tested separately. The [Actions history](https://github.com/GhostYT23/Sentinel/actions/workflows/verify.yml?query=branch%3Amain) records results per revision. Check the tagged commit before installing.
@@ -25,6 +27,6 @@ At release time the sensor and durable pipeline were tested separately. The [Act
 ## Explicit limits
 
 - The build host lacked CAP_BPF, CAP_PERFMON and tracefs event access. The guest loaded real probes and delivered to a test gRPC receiver. A separate Rust test producer exercised the actual Go service and database. A single native kernel-to-ClickHouse-to-browser deployment was not tested.
-- No validation on other kernels, multi-node production load, automatic container discovery, UDP, sustained retention growth, backup restoration or individual user attribution. Rootless Docker in the test environment did not enforce cgroup limits.
+- The tagged beta had no validation on other kernels, multi-node production load, automatic container discovery, UDP, sustained retention growth, backup restoration or individual user attribution. Rootless Docker in the test environment did not enforce cgroup limits.
 - A public demo was deliberately omitted. The local demo permits simulated writes. The repository and downloadable local console provide the evaluation path.
 - The beta does not establish a performance SLA, operational certification or a stable API.
