@@ -1,5 +1,5 @@
 import type { Telemetry } from "./api";
-import { endpoint } from "./ui";
+import { endpoint, outcomeOf } from "./ui";
 export type Group = {
   key: string;
   label: string;
@@ -7,6 +7,17 @@ export type Group = {
   events: Telemetry[];
 };
 export type Link = Group & { from: string; to: string };
+// Counts connection attempts by outcome. Other records are not attempts.
+export function tally(events: Telemetry[]) {
+  const counts = { established: 0, closed: 0, pending: 0 };
+  for (const e of events) if (e.type === "connect") counts[outcomeOf(e)!]++;
+  return counts;
+}
+// Pending attempts are no evidence either way.
+export function noneEstablished(events: Telemetry[]) {
+  const { established, closed } = tally(events);
+  return closed > 0 && established === 0;
+}
 export function organize(events: Telemetry[], limit = 12) {
   const columns = [
     new Map<string, Group>(),
@@ -16,6 +27,8 @@ export function organize(events: Telemetry[], limit = 12) {
   const links = new Map<string, Link>();
   let shown = 0;
   for (const e of events) {
+    // An outcome record settles an attempt; it is not a second connection.
+    if (e.type !== "connect") continue;
     const labels = [e.host, e.process || "Unknown", endpoint(e.dst, e.dport)];
     const details = [
       "Host",

@@ -18,6 +18,8 @@ export type Telemetry = {
   dst: string;
   dport: number;
   state: string;
+  attempt: string;
+  outcome: "" | "established" | "closed";
 };
 export type Agent = {
   agent: string;
@@ -53,7 +55,12 @@ export type Detection = {
   rule: Rule;
   event: Telemetry;
 };
-export type Bucket = { timestamp: number; connections: number; events: number };
+export type Bucket = {
+  timestamp: number;
+  connections: number;
+  events: number;
+  processes: number;
+};
 export type Metrics = {
   hosts: number;
   agents: number;
@@ -62,6 +69,7 @@ export type Metrics = {
   detections: number;
   rate: number;
   events: number;
+  failed: number;
   trend: Bucket[];
 };
 export type Page<T> = { items: T[]; total: number };

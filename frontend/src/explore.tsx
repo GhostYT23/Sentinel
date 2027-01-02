@@ -30,6 +30,7 @@ import {
   absolute,
   count,
   endpoint,
+  outcomeText,
   Severity,
   useDebounced,
 } from "./ui";
@@ -83,6 +84,7 @@ export function Activity({
                   {e.type} · {e.process}
                 </strong>{" "}
                 {endpoint(e.dst, e.dport)}
+                {outcomeText(e) && " · " + outcomeText(e)}
               </div>
             ))}
           </div>
@@ -215,6 +217,7 @@ function Explorer({ processes = false }: { processes?: boolean }) {
             options={[
               ["", "All events"],
               ["connect", "Connect"],
+              ["outcome", "Outcome"],
               ["exec", "Exec"],
               ["fork", "Fork"],
               ["exit", "Exit"],
@@ -311,6 +314,7 @@ function Explorer({ processes = false }: { processes?: boolean }) {
                           <th>Host</th>
                           <th>Container</th>
                           <th>Destination</th>
+                          {!processes && <th>Outcome</th>}
                         </tr>
                       </thead>
                       <tbody>
@@ -344,6 +348,7 @@ function Explorer({ processes = false }: { processes?: boolean }) {
                             <td>{e.host}</td>
                             <td>{e.container || "—"}</td>
                             <td>{endpoint(e.dst, e.dport)}</td>
+                            {!processes && <td>{outcomeText(e) ?? "—"}</td>}
                           </tr>
                         ))}
                       </tbody>

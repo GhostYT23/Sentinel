@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import type { Telemetry } from "./api";
-import { organize } from "./graph";
+import { organize, tally, noneEstablished } from "./graph";
 import { treeOrder } from "./explore";
-import { endpoint, absolute } from "./ui";
+import { endpoint, absolute, outcomeText } from "./ui";
 const event: Telemetry = {
   agent: "a",
   id: "1",
@@ -19,6 +19,8 @@ const event: Telemetry = {
   dst: "192.0.2.2",
   dport: 443,
   state: "SYN_SENT",
+  attempt: "",
+  outcome: "",
 };
 describe("network path aggregation", () => {
   it("groups observations by observed host, process identity and endpoint", () => {
@@ -45,6 +47,46 @@ describe("network path aggregation", () => {
     expect(graph.shown).toBe(1);
     expect(graph.links).toHaveLength(2);
     expect(graph.columns.map((groups) => groups.length)).toEqual([1, 1, 1]);
+  });
+});
+describe("connection outcomes", () => {
+  const established: Telemetry = { ...event, outcome: "established" };
+  const closed: Telemetry = { ...event, outcome: "closed" };
+  const record: Telemetry = {
+    ...event,
+    type: "outcome",
+    state: "CLOSE",
+    attempt: "1",
+  };
+  it("counts mixed, all-closed and pending links", () => {
+    const mixed = [established, closed, closed, event];
+    expect(tally(mixed)).toEqual({ established: 1, closed: 2, pending: 1 });
+    expect(noneEstablished(mixed)).toBe(false);
+    expect(noneEstablished([closed, closed])).toBe(true);
+    expect(noneEstablished([closed, event])).toBe(true);
+    expect(noneEstablished([event, event])).toBe(false);
+    expect(noneEstablished([])).toBe(false);
+  });
+  it("never counts an outcome record as a connection", () => {
+    const graph = organize([closed, record]);
+    expect(graph.shown).toBe(1);
+    expect(graph.links.map((l) => l.events.length)).toEqual([1, 1]);
+    expect(tally([closed, record])).toEqual(tally([closed]));
+  });
+  it("names outcomes without reading the unknown as success", () => {
+    expect(outcomeText(established)).toBe("Established");
+    expect(outcomeText(closed)).toBe("Closed before established");
+    expect(outcomeText(record)).toBe("Closed before established");
+    expect(outcomeText({ ...record, state: "ESTABLISHED" })).toBe(
+      "Established",
+    );
+    for (const unknown of [
+      event,
+      { ...record, state: "" },
+      { ...event, outcome: "later" as Telemetry["outcome"] },
+    ])
+      expect(outcomeText(unknown)).toBe("Pending or not observed");
+    expect(outcomeText({ ...event, type: "exec" })).toBeUndefined();
   });
 });
 describe("ancestry", () => {

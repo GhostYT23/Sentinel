@@ -36,12 +36,15 @@ const series = [
   {
     name: "Process events",
     color: "#46d3bc",
-    value: (b: Bucket) => b.events - b.connections,
+    value: (b: Bucket) => b.processes,
   },
 ];
 function Trend({ data }: { data: Bucket[] }) {
   const [hover, setHover] = useState<number>();
-  const max = Math.max(4, ...data.map((b) => b.events));
+  const max = Math.max(
+    4,
+    ...data.flatMap((b) => series.map((s) => s.value(b))),
+  );
   const step = 10 ** Math.max(0, Math.floor(Math.log10(max / 4)));
   const ceiling = Math.ceil(max / 4 / step) * 4 * step;
   const yScale = scaleLinear({ domain: [0, ceiling], range: [190, 0] });
@@ -148,6 +151,9 @@ function Summary({ m }: { m: Metrics }) {
             {title}
           </div>
           <b>{count(n)}</b>
+          {path === "topology" && (
+            <small>{count(m.failed)} not established</small>
+          )}
         </a>
       ))}
     </div>
