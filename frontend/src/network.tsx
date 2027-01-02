@@ -9,8 +9,8 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
 import { Server, Globe, Box } from "lucide-react";
-import { useState, useMemo } from "react";
-import { useResource, type Page, type Telemetry } from "./api";
+import { useState, useMemo, useContext, type KeyboardEvent } from "react";
+import { useResource, RangeContext, type Page, type Telemetry } from "./api";
 import { type Group, organize, tally, noneEstablished } from "./graph";
 import {
   Dialog,
@@ -123,6 +123,15 @@ function MapCanvas({ data }: { data: Page<Telemetry> }) {
   );
   const [active, select] = useState<Group>();
   const inspect = (item: Node | Edge) => select(item.data?.item as Group);
+  // React Flow only changes its own selection on these keys.
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const id = (e.target as Element).getAttribute("data-id");
+    const item = [...nodes, ...edges].find((i) => i.id === id);
+    if (!item) return;
+    e.preventDefault();
+    inspect(item);
+  }
   if (!shown)
     return <Empty message="No connections observed for these filters" />;
   return (
@@ -132,7 +141,7 @@ function MapCanvas({ data }: { data: Page<Telemetry> }) {
         <span>Processes & containers</span>
         <span>TCP destinations</span>
       </div>
-      <div className="network-map">
+      <div className="network-map" onKeyDown={onKeyDown}>
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -145,10 +154,6 @@ function MapCanvas({ data }: { data: Page<Telemetry> }) {
           maxZoom={3}
           onNodeClick={(_, n) => inspect(n)}
           onEdgeClick={(_, e) => inspect(e)}
-          onSelectionChange={({ nodes, edges }) => {
-            if (nodes.length + edges.length === 1)
-              inspect(nodes[0] ?? edges[0]);
-          }}
         >
           <Background color="#343f52" gap={20} size={1} />
           <Controls showInteractive={false} />
@@ -192,6 +197,7 @@ export default function NetworkMap() {
     limit: 500,
   };
   const query = useResource<Page<Telemetry>>("connections", params);
+  const range = useContext(RangeContext);
   return (
     <>
       <div className="filter">
@@ -215,7 +221,9 @@ export default function NetworkMap() {
       </div>
       <Panel title="Observed paths">
         <Result query={query}>
-          {(data) => <MapCanvas key={JSON.stringify(params)} data={data} />}
+          {(data) => (
+            <MapCanvas key={JSON.stringify([range, params])} data={data} />
+          )}
         </Result>
       </Panel>
     </>
