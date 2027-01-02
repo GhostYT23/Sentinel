@@ -10,7 +10,7 @@ Linux runtime observability for investigating which process initiated a TCP conn
 
 A worker contacts an address on a watch list. The network view identifies the host, process and endpoint. The detection preserves the triggering event and rule version. Open the surrounding timeline to distinguish a routine job from activity worth escalating, then acknowledge the observation without erasing its evidence.
 
-- Observe process execution, process leader exit and outbound TCP attempts with Linux tracepoints.
+- Observe process execution, process leader exit and outbound TCP attempts with Linux tracepoints, and learn whether each attempt was established or closed first.
 - Inspect host inventory, sensor heartbeats, queue utilization and event loss.
 - Pause the event timeline, search by endpoint and inspect recorded parent relationships.
 - Explore grouped paths, select nodes and links, and filter by host, process or container.
@@ -88,13 +88,13 @@ The [verification ledger](docs/verification.md) records the tested kernel, datab
 Use only on systems you are authorized to observe. Probes omit application payloads, arguments, environment variables and credentials. Process names and addresses still require protection. Each real sensor must match its certificate identity. The browser receives a short-lived session and server-enforced role. See the [threat model](docs/security/threat-model.md), [security review](docs/security/audit.md) and [security reporting instructions](SECURITY.md).
 
 - Tested kernels are Debian 6.12.117 and the Ubuntu 5.15, 6.8 and 7.0 builds used in CI, all x86-64. Other compatible kernels require verification. There is no UDP capture.
-- SYN_SENT measures attempts. A successful handshake or malicious intent cannot be inferred. PID reuse, missing events and attachment time limit process reconstruction. Container IDs need cgroup v2 and very short-lived containers can stay unlabelled; other labels require a current operator mapping.
+- An outcome says whether the TCP handshake completed, not why it did not: the peer, a timeout or the application itself can close an attempt. It says nothing about the data exchanged or about intent. PID reuse, missing events and attachment time limit process reconstruction. Container IDs need cgroup v2 and very short-lived containers can stay unlabelled; other labels require a current operator mapping.
 - One writer serves one trust domain. The console projects 50,000 recent events and 5,000 detections. The graph samples up to 500 attempts with at most 12 nodes per column. [Storage and retention](docs/backend.md) describe recovery and access to older rows.
 - The queue is volatile. Long outages can cause loss. Sessions use shared role credentials. This beta has no multi-tenant isolation or high-availability failover.
 
 ## Roadmap
 
-Expand native kernel validation, measure sustained journal throughput, add a durable sensor spool and introduce individual operator identities. Evaluate socket-outcome correlation before reporting established sessions.
+Expand native kernel validation, measure sustained journal throughput, add a durable sensor spool and introduce individual operator identities.
 
 ## License
 
