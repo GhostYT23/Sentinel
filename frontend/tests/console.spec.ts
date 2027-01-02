@@ -71,9 +71,13 @@ test("topology groups observed paths with selectable nodes, links and filters", 
     page.locator(".network-node").filter({ hasText: "nginx" }),
   ).toHaveCount(1);
   await page.getByLabel("Time range").selectOption("900000");
+  await expect(page.getByRole("searchbox")).toHaveValue("nginx");
+  await expect(
+    page.locator(".network-node").filter({ hasText: "nginx" }),
+  ).toHaveCount(1);
   await expect(
     page.locator(".network-node").filter({ hasText: "worker" }),
-  ).toHaveCount(1);
+  ).toHaveCount(0);
 });
 test("review and acknowledge an observation in a fresh demo", async ({
   page,
@@ -132,9 +136,13 @@ test("rule validation, versioning and disabling", async ({ page }) => {
     "Recommended investigation",
   ])
     await sheet.getByLabel(field).fill("Local demo observation");
-  await sheet.getByRole("button", { name: "Save rule" }).click();
-  await expect(sheet.getByRole("alert")).toContainText(/invalid/i);
+  await sheet.getByLabel("Destination IP").press("Enter");
+  await expect(sheet.getByRole("alert")).toContainText(
+    "single IPv4 or IPv6 address",
+  );
+  await expect(sheet.getByRole("alert")).toBeInViewport();
   await sheet.getByLabel("Destination IP").fill("192.0.2.99");
+  await sheet.getByLabel("Rationale").fill("First line\nSecond line");
   await sheet.getByRole("button", { name: "Save rule" }).click();
   const row = page.locator("tbody tr").filter({ hasText: name });
   await expect(row).toContainText("v1");
@@ -143,6 +151,106 @@ test("rule validation, versioning and disabling", async ({ page }) => {
   await sheet.getByRole("button", { name: "Save rule" }).click();
   await expect(row).toContainText("v2");
   await expect(row).toContainText("Disabled");
+});
+test("rule edits are not lost by accident", async ({ page }) => {
+  await page.goto("/#rules");
+  const opener = page.getByRole("button", { name: "Connection burst" });
+  const sheet = page.getByRole("dialog");
+  await opener.click();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await opener.click();
+  const name = sheet.getByLabel("Name", { exact: true });
+  await name.fill("Edited");
+  // Releasing a text selection on the backdrop is not a click on it.
+  const box = (await name.boundingBox())!;
+  await page.mouse.move(box.x + 60, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(100, box.y);
+  await page.mouse.up();
+  await expect(name).toHaveValue("Edited");
+  await expect(sheet.getByRole("alert")).toHaveCount(0);
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Escape");
+    await expect(sheet.getByRole("alert")).toContainText("unsaved changes");
+  }
+  await sheet.getByRole("button", { name: "Keep editing" }).click();
+  await expect(name).toHaveValue("Edited");
+  await page.mouse.click(100, 400);
+  await sheet.getByRole("button", { name: "Discard" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(opener).toBeVisible();
+});
+test("a burst detection marks its trigger among earlier events", async ({
+  page,
+}) => {
+  await page.goto("/#security");
+  await page.getByRole("button", { name: "Connection burst" }).first().click();
+  const sheet = page.getByRole("dialog");
+  const trigger = sheet.locator(".activity .trigger");
+  await expect(trigger).toHaveCount(1);
+  const fact = sheet
+    .locator("dl > div")
+    .filter({ hasText: "Detected" })
+    .first();
+  await expect(trigger.locator("time")).toHaveText(
+    await fact.locator("dd").innerText(),
+  );
+  await expect(sheet.locator(".activity > div").first()).not.toHaveClass(
+    "trigger",
+  );
+});
+test("the topology opens from the keyboard", async ({ page }) => {
+  await page.goto("/#topology");
+  const sheet = page.getByRole("dialog");
+  for (const [item, key] of [
+    [page.locator(".react-flow__node").first(), "Enter"],
+    [page.locator(".react-flow__node").first(), "Space"],
+    [page.locator(".react-flow__edge").first(), "Enter"],
+  ] as const) {
+    await item.focus();
+    await page.keyboard.press(key);
+    await expect(sheet).toContainText("Connection inspector");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(item).toBeFocused();
+  }
+});
+test("filters survive a new time range and the page starts over", async ({
+  page,
+}) => {
+  await page.goto("/#events");
+  await page.getByLabel("Event type").selectOption("connect");
+  await page.getByRole("searchbox").fill("203.0.113.42:443");
+  await expect(page.locator("tbody tr").first()).toContainText(
+    "203.0.113.42:443",
+  );
+  await page.getByRole("searchbox").fill("");
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.locator(".pager")).toContainText("31–60");
+  await page.getByRole("button", { name: "Pause" }).click();
+  await page.getByLabel("Time range").selectOption("21600000");
+  await expect(page.getByRole("button", { name: "Pause" })).toBeEnabled();
+  await expect(page.locator(".pager")).toContainText("1–30");
+  await expect(page.getByLabel("Event type")).toHaveValue("connect");
+});
+test("the overview map stays inside its panel", async ({ page }) => {
+  for (const [width, height] of [
+    [1920, 1080],
+    [1440, 900],
+    [768, 1024],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    const map = (await page.locator(".mini-map").boundingBox())!;
+    for (const label of await page.locator(".mini-map span").all()) {
+      const box = (await label.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(map.y);
+      expect(box.y + box.height).toBeLessThanOrEqual(map.y + map.height);
+    }
+  }
 });
 test("small screens keep navigation and filters accessible", async ({
   page,
