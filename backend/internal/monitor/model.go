@@ -27,7 +27,8 @@ var (
 	ErrInvalid     = errors.New("invalid telemetry")
 	ErrQuota       = errors.New("capacity reached")
 	ErrUnavailable = errors.New("storage unavailable")
-	ErrConflict    = errors.New("stale rule version")
+	ErrConflict    = errors.New("rule changed since it was opened, reopen it to edit the latest version")
+	ErrExists      = errors.New("another rule already uses this ID")
 	ErrMissing     = errors.New("unknown detection")
 )
 

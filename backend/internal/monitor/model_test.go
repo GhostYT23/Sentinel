@@ -39,8 +39,8 @@ func TestRules(t *testing.T) {
 	_, ev, _ := normalize(sample(), now, time.Hour)
 	e := ev[0]
 	for _, r := range defaults() {
-		if !r.valid() {
-			t.Fatal(r)
+		if err := r.validate(); err != nil {
+			t.Fatal(r, err)
 		}
 		if _, ok := r.match(e, 1); ok != (r.Kind == "destination") {
 			t.Fatal(r)
@@ -55,7 +55,7 @@ func TestRules(t *testing.T) {
 			t.Fatal(r)
 		}
 		r.Value = ""
-		if r.valid() {
+		if r.validate() == nil {
 			t.Fatal("empty condition")
 		}
 	}

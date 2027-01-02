@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 type Rule struct {
@@ -73,34 +74,68 @@ func defaults() []Rule {
 	}
 }
 
-func (r *Rule) valid() bool {
-	if !ID.MatchString(r.ID) || r.ID == "." || r.ID == ".." || !printable(r.Name, 96) || r.Version >= 1<<31 {
-		return false
+// RuleError tells an administrator which field to correct.
+type RuleError string
+
+func (e RuleError) Error() string { return string(e) }
+
+// validate also normalizes a destination address.
+func (r *Rule) validate() error {
+	if !ID.MatchString(r.ID) || r.ID == "." || r.ID == ".." {
+		return RuleError("rule ID must have 1 to 64 letters, digits, dots, dashes or underscores")
 	}
-	for _, s := range []string{r.Name, r.Description, r.Rationale, r.FalsePositives, r.Investigation, r.Value} {
-		if !printable(s, 512) || strings.TrimSpace(s) == "" {
-			return false
+	if r.Version >= 1<<31 {
+		return RuleError("version is out of range")
+	}
+	for _, field := range []struct {
+		name, text string
+		max        int
+		multiline  bool
+	}{
+		{"name", r.Name, 96, false},
+		{"description", r.Description, 512, true},
+		{"rationale", r.Rationale, 512, true},
+		{"false positives", r.FalsePositives, 512, true},
+		{"investigation", r.Investigation, 512, true},
+	} {
+		text := field.text
+		if field.multiline {
+			text = strings.ReplaceAll(text, "\n", " ")
+		}
+		switch {
+		case strings.TrimSpace(text) == "":
+			return RuleError(field.name + " is required")
+		case utf8.RuneCountInString(text) > field.max:
+			return RuleError(field.name + " must have at most " + strconv.Itoa(field.max) + " characters")
+		case !printable(text, len(text)):
+			return RuleError(field.name + " contains unsupported characters")
 		}
 	}
 	switch r.Severity {
 	case "low", "medium", "high", "critical":
 	default:
-		return false
+		return RuleError("severity must be low, medium, high or critical")
 	}
 	switch r.Kind {
 	case "destination":
 		ip, ok := address(r.Value)
-		if ok {
-			r.Value = ip
+		if !ok {
+			return RuleError("destination must be a single IPv4 or IPv6 address, without a port, range or host name")
 		}
-		return ok
+		r.Value = ip
 	case "process":
-		return len(r.Value) <= 64
+		if strings.TrimSpace(r.Value) == "" || !printable(r.Value, 64) {
+			return RuleError("process name must have 1 to 64 printable characters")
+		}
 	case "burst":
 		n, err := strconv.Atoi(r.Value)
-		return err == nil && n >= 2 && n <= 500 && strconv.Itoa(n) == r.Value
+		if err != nil || n < 2 || n > 500 || strconv.Itoa(n) != r.Value {
+			return RuleError("connections must be a whole number from 2 to 500")
+		}
+	default:
+		return RuleError("condition must be destination, process or burst")
 	}
-	return false
+	return nil
 }
 
 type identity struct {

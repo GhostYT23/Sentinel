@@ -214,6 +214,10 @@ func (a *api) write(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 404, "unknown endpoint")
 		return
 	}
+	if invalid := monitor.RuleError(""); errors.As(err, &invalid) {
+		fail(w, 400, invalid.Error())
+		return
+	}
 	switch err {
 	case nil:
 		slog.Info("administrative change", "actor", s.auditID, "action", action, "id", id)
@@ -222,10 +226,8 @@ func (a *api) write(w http.ResponseWriter, r *http.Request, s session) {
 		fail(w, 429, err.Error())
 	case monitor.ErrMissing:
 		fail(w, 404, err.Error())
-	case monitor.ErrConflict:
+	case monitor.ErrConflict, monitor.ErrExists:
 		fail(w, 409, err.Error())
-	case monitor.ErrInvalid:
-		fail(w, 400, "invalid rule, condition or missing description")
 	default:
 		fail(w, 503, "storage unavailable")
 	}
