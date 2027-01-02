@@ -1,6 +1,8 @@
+use crate::cgroup;
 use anyhow::{Context, Result, ensure};
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::{env, fs, time::Duration};
 use tonic::transport::{Certificate, ClientTlsConfig, Endpoint, Identity};
 
@@ -11,6 +13,7 @@ pub struct Config {
     pub capacity: usize,
     pub endpoint: Endpoint,
     pub containers: Containers,
+    pub cgroup_root: Option<PathBuf>,
 }
 
 fn identifier(input: &str) -> bool {
@@ -99,6 +102,7 @@ impl Config {
             host,
             endpoint,
             containers,
+            cgroup_root: cgroup::root(),
             capacity: capacity(env::var("SENTINEL_QUEUE").ok())?,
         })
     }

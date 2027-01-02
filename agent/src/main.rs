@@ -1,4 +1,5 @@
 mod capture;
+mod cgroup;
 mod config;
 mod dispatch;
 mod event;
@@ -39,12 +40,13 @@ async fn main() -> Result<()> {
     }
     let config = config::Config::load()?;
     let capture = capture::Capture::attach(short)?;
+    let mut resolver = cgroup::Resolver::new(config.cgroup_root.clone(), config.containers.clone());
     let counters = dispatch::Counters::default();
     let (tx, rx) = mpsc::channel(config.capacity);
     let work = dispatch::deliver(&config, &counters, rx);
     tokio::pin!(work);
     tokio::select! {
-        result = capture.run(&config.containers,tx,&counters) => result?,
+        result = capture.run(&mut resolver,tx,&counters) => result?,
         result = &mut work => return result,
     }
     if let Ok(result) = timeout(Duration::from_secs(6), work).await {

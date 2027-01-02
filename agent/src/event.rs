@@ -1,4 +1,4 @@
-use crate::{config::Containers, proto::Event};
+use crate::{cgroup::Resolver, proto::Event};
 use bytemuck::{Pod, Zeroable};
 use rustix::time::{ClockId, clock_gettime};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -35,7 +35,7 @@ fn now_ms(clock: ClockId) -> i64 {
     time.tv_sec * 1000 + time.tv_nsec / 1_000_000
 }
 
-pub fn decode(bytes: &[u8], containers: &Containers) -> Option<Event> {
+pub fn decode(bytes: &[u8], resolver: &mut Resolver) -> Option<Event> {
     let record = bytemuck::try_pod_read_unaligned::<Record>(bytes).ok()?;
     let boot = now_ms(ClockId::Boottime);
     let at = (record.boot_ns / 1_000_000) as i64;
@@ -70,7 +70,7 @@ pub fn decode(bytes: &[u8], containers: &Containers) -> Option<Event> {
         pid: record.pid,
         ppid: (record.creator > 0).then_some(record.creator),
         process,
-        container: containers.get(&record.cgroup).cloned().unwrap_or_default(),
+        container: resolver.resolve(record.cgroup).unwrap_or_default(),
         ..Default::default()
     };
     if record.kind == 3 {
@@ -94,6 +94,10 @@ pub fn decode(bytes: &[u8], containers: &Containers) -> Option<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        cgroup::tests::{ID, Tree},
+        config::Containers,
+    };
     use bytemuck::bytes_of;
     use prost::Message;
 
@@ -108,24 +112,45 @@ mod tests {
             ..Default::default()
         };
         r.comm[..4].copy_from_slice(b"foo\n");
-        let e = decode(bytes_of(&r), &Containers::from([(12, "worker".into())])).unwrap();
+        let mut labelled = Resolver::new(None, Containers::from([(12, "worker".into())]));
+        let mut unlabelled = Resolver::new(None, Containers::new());
+        let e = decode(bytes_of(&r), &mut labelled).unwrap();
         assert_eq!(e.process, "foo\u{fffd}");
         assert_eq!(e.container, "worker");
         assert_eq!(e.ppid, Some(5));
         assert_eq!(Event::decode(e.encode_to_vec().as_slice()).unwrap(), e);
         r.kind = 2;
-        let e = decode(bytes_of(&r), &Containers::new()).unwrap();
+        let e = decode(bytes_of(&r), &mut unlabelled).unwrap();
         assert_eq!(e.r#type, "exit");
         assert_eq!(e.ppid, Some(5));
         r.creator = 0;
-        assert_eq!(decode(bytes_of(&r), &Containers::new()).unwrap().ppid, None);
+        assert_eq!(decode(bytes_of(&r), &mut unlabelled).unwrap().ppid, None);
+        assert!(e.container.is_empty());
+    }
+
+    #[test]
+    fn container_comes_from_the_cgroup_tree() {
+        let tree = Tree::new();
+        let cgroup = tree.add(format!("docker-{ID}.scope"));
+        let mut resolver = Resolver::new(Some(tree.0.clone()), Containers::new());
+        let mut r = Record {
+            boot_ns: 1,
+            pid: 7,
+            kind: 1,
+            cgroup,
+            ..Default::default()
+        };
+        let e = decode(bytes_of(&r), &mut resolver).unwrap();
+        assert_eq!(e.container, &ID[..12]);
+        r.cgroup = u64::MAX;
+        let e = decode(bytes_of(&r), &mut resolver).unwrap();
         assert!(e.container.is_empty());
     }
 
     #[test]
     fn network_families_and_invalid_records() {
-        let ids = Containers::new();
-        assert!(decode(&[0; 79], &ids).is_none());
+        let mut ids = Resolver::new(None, Containers::new());
+        assert!(decode(&[0; 79], &mut ids).is_none());
         let mut r = Record {
             kind: 3,
             boot_ns: 1,
@@ -134,21 +159,21 @@ mod tests {
             dport: 443,
             ..Default::default()
         };
-        assert!(decode(bytes_of(&r), &ids).is_none());
+        assert!(decode(bytes_of(&r), &mut ids).is_none());
         r.dst[..4].copy_from_slice(&[192, 0, 2, 1]);
-        let e = decode(bytes_of(&r), &ids).unwrap();
+        let e = decode(bytes_of(&r), &mut ids).unwrap();
         assert_eq!(e.dst, "192.0.2.1");
         assert_eq!(e.dport, 443);
         assert_eq!(e.sport, 0);
         assert_eq!(e.ppid, None);
         r.creator = 42;
-        assert_eq!(decode(bytes_of(&r), &ids).unwrap().ppid, Some(42));
+        assert_eq!(decode(bytes_of(&r), &mut ids).unwrap().ppid, Some(42));
         r.family = 10;
         r.dst = Ipv6Addr::LOCALHOST.octets();
-        assert_eq!(decode(bytes_of(&r), &ids).unwrap().dst, "::1");
+        assert_eq!(decode(bytes_of(&r), &mut ids).unwrap().dst, "::1");
         r.family = 1;
-        assert!(decode(bytes_of(&r), &ids).is_none());
+        assert!(decode(bytes_of(&r), &mut ids).is_none());
         r.kind = 0;
-        assert!(decode(bytes_of(&r), &ids).is_none());
+        assert!(decode(bytes_of(&r), &mut ids).is_none());
     }
 }

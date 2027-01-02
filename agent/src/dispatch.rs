@@ -117,6 +117,9 @@ async fn deliver_with(
     if !config.containers.is_empty() {
         batch.capabilities.push("cgroup-map".into());
     }
+    if config.cgroup_root.is_some() {
+        batch.capabilities.push("container-id".into());
+    }
 
     loop {
         batch.events.clear();
@@ -225,6 +228,7 @@ mod tests {
             capacity: 1,
             endpoint: Endpoint::from_static("https://localhost:9443"),
             containers: Default::default(),
+            cgroup_root: None,
         };
         let counts = Counters::default();
         let (tx, rx) = mpsc::channel(1);
@@ -253,6 +257,37 @@ mod tests {
         assert_eq!(ids, ["retry", "retry"]);
         assert_eq!(last_transmitted, 1);
         assert_eq!(counts.unconfirmed(), 0);
+    }
+
+    #[tokio::test]
+    async fn heartbeat_names_the_container_sources() {
+        for (cgroup_root, labels, expected) in [
+            (None, false, &[][..]),
+            (Some("/sys/fs/cgroup".into()), false, &["container-id"]),
+            (None, true, &["cgroup-map"]),
+        ] {
+            let mut config = Config {
+                agent: "worker".into(),
+                host: "host".into(),
+                capacity: 1,
+                endpoint: Endpoint::from_static("https://localhost:9443"),
+                containers: Default::default(),
+                cgroup_root,
+            };
+            if labels {
+                config.containers.insert(1, "data".into());
+            }
+            let (tx, rx) = mpsc::channel(1);
+            drop(tx);
+            let mut sent = Vec::new();
+            deliver_with(&config, &Counters::default(), rx, async |batch: &Batch| {
+                sent = batch.capabilities.clone();
+                Ok(())
+            })
+            .await
+            .unwrap();
+            assert_eq!(&sent[5..], expected);
+        }
     }
 
     // Only compiled into the test target. Run against an isolated test server.
