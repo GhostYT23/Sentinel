@@ -45,7 +45,8 @@ def capabilities(pid):
 
 
 def sensor(agent, bounding):
-    # As root, execve grants exactly what remains in the bounding set.
+    # As root, execve grants exactly what remains in the bounding set. Capabilities
+    # go by number because setpriv on Ubuntu 22.04 does not know the newer names.
     return ["setpriv", f"--bounding-set={bounding}", "--inh-caps=-all", "--", agent]
 
 
@@ -91,7 +92,7 @@ def run(agent, work):
     try:
         server = keys / "server"
         start("receiver", [work / "receiver", "-dir", server, "-events", events])
-        daemon = start("sensor", sensor(agent, "-all,+bpf,+perfmon"),
+        daemon = start("sensor", sensor(agent, f"-all,+cap_{CAP_BPF},+cap_{CAP_PERFMON}"),
                        env={**os.environ, **environment})
         # The first heartbeat follows attachment and the capability drop.
         wait_for((server / "ready").exists, "the first heartbeat", processes)
