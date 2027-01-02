@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- Filter events by connection outcome, and search or filter detections by host. The `outcome` parameter selects attempts in `/events`, `/connections` and `/detections`.
+- The overview shows how many detections are still open. That number and the attempts not established link to their records.
+- A button clears all filters of a page.
+
+### Changed
+
+- The container filter matches the start of an ID or label in any case. It required the exact text.
+- Rules are listed by name.
+- When the server cannot be reached, the console says so and gives the time of the data still on screen.
+
 ### Fixed
 
 - The timeline of a detection could miss the event that triggered it. It now shows up to 20 host events on each side and marks the trigger.
