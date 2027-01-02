@@ -10,7 +10,7 @@ service Ingest {
 message Event {
   string id = 1;
   uint32 schema_version = 2;
-  string type = 3; // exec, exit, fork, connect
+  string type = 3; // exec, exit, fork, connect, outcome
   int64 timestamp_ms = 4;
   uint32 pid = 5;
   optional uint32 ppid = 6;
@@ -21,7 +21,8 @@ message Event {
   uint32 sport = 11;
   string dst = 12;
   uint32 dport = 13;
-  string state = 14;
+  string state = 14; // connect: SYN_SENT. outcome: ESTABLISHED or CLOSE
+  string attempt_id = 15; // outcome only: id of the connect event it settles
 }
 message Batch {
   string agent = 1;

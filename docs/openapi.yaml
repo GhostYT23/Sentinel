@@ -149,7 +149,7 @@ paths:
           $ref: '#/components/responses/Error'
   /processes:
     get:
-      summary: Show latest matching event per host and PID
+      summary: Show latest matching event per host and PID, ignoring outcomes
       parameters:
       - $ref: '#/components/parameters/since'
       - $ref: '#/components/parameters/until'
@@ -173,7 +173,7 @@ paths:
           $ref: '#/components/responses/Error'
   /detections:
     get:
-      summary: Review detections and original rule evidence
+      summary: Review detections, original rule evidence and the current connection outcome
       parameters:
       - $ref: '#/components/parameters/since'
       - $ref: '#/components/parameters/until'
@@ -384,6 +384,7 @@ components:
         - exit
         - fork
         - connect
+        - outcome
       in: query
     severity:
       name: severity
@@ -458,6 +459,8 @@ components:
       - dport
       - ppid
       - type
+      - attempt
+      - outcome
       properties:
         id:
           type: string
@@ -477,6 +480,16 @@ components:
           type: string
         state:
           type: string
+        attempt:
+          type: string
+          description: On outcome events, the id of the connect event they settle. Empty otherwise.
+        outcome:
+          type: string
+          enum:
+          - ''
+          - established
+          - closed
+          description: Set on connect events once an outcome is known. closed means closed before established.
         timestamp:
           type: integer
           format: int64
@@ -500,6 +513,7 @@ components:
           - exit
           - fork
           - connect
+          - outcome
     Rule:
       type: object
       required:
@@ -625,6 +639,7 @@ components:
       - timestamp
       - events
       - connections
+      - processes
       properties:
         timestamp:
           type: integer
@@ -635,6 +650,10 @@ components:
         connections:
           type: integer
           format: int64
+        processes:
+          type: integer
+          format: int64
+          description: Exec, fork and exit events in the bucket.
     Metrics:
       type: object
       required:
@@ -643,6 +662,7 @@ components:
       - processes
       - events
       - connections
+      - failed
       - detections
       - trend
       - rate
@@ -662,6 +682,10 @@ components:
         connections:
           type: integer
           format: int64
+        failed:
+          type: integer
+          format: int64
+          description: Connections closed before established.
         detections:
           type: integer
           format: int64

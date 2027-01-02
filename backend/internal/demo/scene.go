@@ -48,9 +48,32 @@ func connect(s service, id string, at time.Time, index int) *v1.Event {
 	return e
 }
 
+// outcome settles an attempt made by connect.
+func outcome(attempt *v1.Event, id string, at time.Time, state string) *v1.Event {
+	return &v1.Event{
+		Id:            id,
+		SchemaVersion: 1,
+		Type:          "outcome",
+		TimestampMs:   at.UnixMilli(),
+		Pid:           attempt.Pid,
+		Ppid:          attempt.Ppid,
+		Process:       attempt.Process,
+		Container:     attempt.Container,
+		Protocol:      attempt.Protocol,
+		Src:           attempt.Src,
+		Sport:         attempt.Sport,
+		Dst:           attempt.Dst,
+		Dport:         attempt.Dport,
+		State:         state,
+		AttemptId:     attempt.Id,
+	}
+}
+
 // Batches is chronological even across hosts. The job worker has two brief
 // bursts and contacts a policy-listed address. A database occasionally opens
-// a replication connection. Neither observation establishes compromise.
+// a replication connection. The burst attempts and one of the two listed
+// destination attempts close before established. Neither observation
+// establishes compromise.
 func Batches(now time.Time) []*v1.Batch {
 	var batches []*v1.Batch
 	counts := [5]uint64{}
@@ -81,16 +104,24 @@ func Batches(now time.Time) []*v1.Batch {
 					n = 1
 				}
 			}
-			if i == 3 && (minute == 41 || minute == 56) {
+			burst := i == 3 && (minute == 41 || minute == 56)
+			if burst {
 				n = 38
 			}
 			for k := 0; k < n; k++ {
-				e := connect(s, id(), first.Add(4*time.Second+time.Duration(k)*180*time.Millisecond), minute*100+k)
-				if i == 3 && (minute == 48 || minute == 58) && k == 0 {
+				at := first.Add(4*time.Second + time.Duration(k)*180*time.Millisecond)
+				e := connect(s, id(), at, minute*100+k)
+				listed := i == 3 && (minute == 48 || minute == 58) && k == 0
+				if listed {
 					e.Dst = "203.0.113.42"
 					e.Dport = 443
 				}
 				add(e)
+				state := "ESTABLISHED"
+				if burst || listed && minute == 48 {
+					state = "CLOSE"
+				}
+				add(outcome(e, id(), at.Add(2*time.Millisecond), state))
 			}
 			counts[i] += uint64(len(batch.Events))
 			batch.Observed, batch.Transmitted = counts[i], counts[i]
@@ -101,17 +132,24 @@ func Batches(now time.Time) []*v1.Batch {
 }
 
 // Next advances a fixed, repeating schedule. The server supplies the clock.
+// Each connecting host settles its previous attempt along with the next one.
 func Next(now time.Time, seq int) *v1.Batch {
 	i := seq % len(fleet)
 	b := heartbeat(i, 3600+2*seq)
 	s := fleet[i]
 	// Continue counters from the deterministic seed, including heartbeat-only ticks.
-	b.Observed = initial[i] + uint64(seq/len(fleet)+1)
+	round := seq / len(fleet)
+	b.Observed = initial[i] + uint64(round+1)
 	e := connect(s, fmt.Sprintf("live-%d", seq), now, seq)
 	if i == 2 {
 		e = event(s, e.Id, "exec", now, "healthcheck", uint32(3000+seq%10000), 201)
+	} else if round > 0 {
+		b.Observed = initial[i] + uint64(2*round+1)
+		last := seq - len(fleet)
+		previous := connect(s, fmt.Sprintf("live-%d", last), now, last)
+		b.Events = append(b.Events, outcome(previous, previous.Id+"-end", now, "ESTABLISHED"))
 	}
-	b.Events = []*v1.Event{e}
+	b.Events = append(b.Events, e)
 	b.Transmitted = b.Observed
 	return b
 }

@@ -139,15 +139,47 @@ func (s *State) apply(c Change) {
 				delete(s.windows, k)
 			}
 		}
-		if e.Type == "connect" {
+		switch e.Type {
+		case "connect":
 			s.windows[id], _ = s.windows[id].advance(e.Timestamp)
-		} else {
+		case "outcome": // Settles an earlier attempt, so the burst continues.
+		default:
 			delete(s.windows, id)
+		}
+	}
+	// A second pass, so a replayed attempt journaled after its outcome still joins on load.
+	for _, e := range c.Events {
+		if e.Type == "outcome" {
+			s.settle(e)
 		}
 	}
 	for _, d := range c.Detections {
 		s.alerts.put(d.ID, d)
 	}
+}
+
+// settle records an outcome on its attempt in the projection. It must come from
+// the same agent and PID. The first outcome of an attempt stands.
+func (s *State) settle(e Event) {
+	key := e.Agent + ":" + e.Attempt
+	c, ok := s.events.values[key]
+	if !ok || c.Type != "connect" || c.PID != e.PID || c.Outcome != "" {
+		return
+	}
+	c.Outcome = "closed"
+	if e.State == "ESTABLISHED" {
+		c.Outcome = "established"
+	}
+	s.events.values[key] = c
+}
+
+// overlay adds the current outcome to a copy of stored evidence. The caller
+// holds the read lock or the writer slot.
+func (s *State) overlay(d Detection) Detection {
+	if e, ok := s.events.values[d.Event.key()]; ok && e.PID == d.Event.PID {
+		d.Event.Outcome = e.Outcome
+	}
+	return d
 }
 
 func (s *State) Publish(ctx context.Context, b *v1.Batch, now time.Time) (uint32, error) {
@@ -177,6 +209,9 @@ func (s *State) Publish(ctx context.Context, b *v1.Batch, now time.Time) (uint32
 		}
 		seen[k] = true
 		c.Events = append(c.Events, e)
+		if e.Type == "outcome" {
+			continue
+		}
 		id := e.identity()
 		if e.Type != "connect" {
 			pending[id] = nil
@@ -233,8 +268,9 @@ func (s *State) Acknowledge(ctx context.Context, id string) (Detection, error) {
 		return Detection{}, ErrMissing
 	}
 	if d.Status == "acknowledged" {
-		return d, nil
+		return s.overlay(d), nil
 	}
 	d.Status = "acknowledged"
-	return d, s.commit(ctx, Change{Detections: []Detection{d}})
+	err := s.commit(ctx, Change{Detections: []Detection{d}})
+	return s.overlay(d), err
 }
