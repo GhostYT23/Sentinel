@@ -24,6 +24,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     tonic_prost_build::configure()
         .build_server(false)
+        // Needed by protoc 3.12 (Ubuntu 22.04) and ignored by newer ones.
+        .protoc_arg("--experimental_allow_proto3_optional")
         .compile_protos(&["../proto/sentinel.proto"], &["../proto"])?;
     Ok(())
 }
