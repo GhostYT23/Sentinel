@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Log rejected sign-ins with the remote address and rejected sensors with their verified certificate name.
-- Run the real sensor against the host kernel, locally with `tests/kernel/native.py` and in CI on Ubuntu 22.04 and 24.04 runners.
+- Fix the sensor exiting right after startup on Linux 5.15 to 5.18 when unprivileged BPF is disabled, a common distribution default. It read its loss counter through a call that those kernels refuse once capabilities are dropped. The beta is affected.
+- Run the real sensor against the host kernel, locally with `tests/kernel/native.py` and in CI on Ubuntu 22.04 and 24.04 runners. CI also boots Linux 5.15, the oldest supported kernel, in QEMU.
 
 ## 0.1.0-beta.1
 

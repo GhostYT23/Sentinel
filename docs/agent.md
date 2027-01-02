@@ -5,9 +5,10 @@ The sensor loads four tracepoints using Aya. Clang emits a little-endian eBPF ob
 | Environment | Support |
 | --- | --- |
 | Debian x86-64 6.12.117, tracefs and BPF enabled | Tested in a disposable QEMU guest |
-| Other x86-64 Linux 5.15+ kernels | Candidates subject to tracepoint layout checks, verifier and local security policy |
+| Ubuntu x86-64 5.15.0-217-generic | Tested in a disposable QEMU guest. Releases up to 0.1.0-beta.1 exit on kernels before 5.19 if unprivileged BPF is disabled |
 | Ubuntu 24.04 hosted runner, kernel 7.0.0-1020-azure, and Ubuntu 22.04 hosted runner, kernel 6.8.0-1077-azure | [Host kernel test passed in CI](https://github.com/GhostYT23/Sentinel/actions/runs/53221863062). Runner kernels change, so each run prints its own |
 | Missing tracefs, capabilities or compatible field offsets | Fails startup with diagnostics |
+| Other x86-64 Linux 5.15+ kernels | Candidates subject to tracepoint layout checks, verifier and local security policy |
 | Linux before 5.15, other architectures and non-Linux hosts | Unsupported |
 
 BTF is unnecessary because the probes read checked tracepoint fields and helper results, with no kernel structure traversal. The loader checks effective CAP_BPF and CAP_PERFMON and accepts a legacy CAP_SYS_ADMIN environment. Grant only the first two capabilities. Kernel lockdown, LSM policy and memory budgets can still deny attachment. The guest runs in isolation with no virtual NIC. Running the dashboard on a container host does not grant the sensor access to that kernel.
@@ -70,7 +71,7 @@ make generate
 sudo env "PATH=$PATH" python3 tests/kernel/native.py agent/target/debug/sentinel-agent
 ```
 
-The harness creates temporary lab certificates, builds the loopback receiver on 127.0.0.1:9443 and starts the sensor through setpriv with only CAP_BPF and CAP_PERFMON in its bounding set. It first checks that the sensor refuses to start with an empty bounding set. It then requires exec, TCP attempt and exit from three client processes it launches, each with the harness as creator, zero effective capabilities after attachment, no dropped records and a clean exit on SIGTERM. It prints the kernel release. CI runs it on the ubuntu-22.04 and ubuntu-24.04 hosted runners.
+The harness creates temporary lab certificates, builds the loopback receiver on 127.0.0.1:9443 and starts the sensor through setpriv with only CAP_BPF and CAP_PERFMON in its bounding set. It first checks that the sensor refuses to start with an empty bounding set. It then requires exec, TCP attempt and exit from three client processes it launches, each with the harness as creator, zero effective capabilities after attachment, no dropped records and a clean exit on SIGTERM. A second run stops the sensor while 60,000 attempts overflow the ring and requires every one of them to be delivered or counted as dropped. It prints the kernel release. CI runs it on the ubuntu-22.04 and ubuntu-24.04 hosted runners, and boots the guest below with the Ubuntu 5.15 kernel.
 
 ## Reproduce the kernel check
 
