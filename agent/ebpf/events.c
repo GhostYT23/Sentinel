@@ -15,11 +15,12 @@ static u64 (*current_cgroup)(void) = (void *)80;
 static u64 (*boot_ns)(void) = (void *)125;
 static long (*output)(void *, const void *, u64, u64) = (void *)130;
 
-enum { ARRAY = 2, LRU_HASH = 9, RINGBUF = 27 };
+enum { ARRAY = 2, LRU_HASH = 9, RINGBUF = 27, MMAPABLE = 1 << 10 };
 struct map_def { u32 type, key_size, value_size, capacity, flags; };
 struct map_def SEC("maps") EVENTS = { RINGBUF, 0, 0, 1 << 22, 0 };
 struct map_def SEC("maps") CREATORS = { LRU_HASH, 4, 4, 65536, 0 };
-struct map_def SEC("maps") LOST = { ARRAY, 4, 8, 1, 0 };
+// Mapped by the sensor, which cannot make map syscalls after dropping capabilities.
+struct map_def SEC("maps") LOST = { ARRAY, 4, 8, 1, MMAPABLE };
 
 enum { EXEC = 1, EXIT = 2, CONNECT = 3 };
 struct event {
