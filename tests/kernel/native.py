@@ -257,7 +257,8 @@ def run(agent, work, docker):
         daemon.send_signal(signal.SIGTERM)
         check(daemon.wait(timeout=20) == 0, f"sensor exit status {daemon.returncode} after overload")
         last = records(events, "counters")[-1]
-        check(last["observed"] >= 60_000, f"kernel losses are not counted: {last}")
+        # Each attempt also has an outcome.
+        check(last["observed"] >= 120_000, f"kernel losses are not counted: {last}")
         check(last["dropped"] > 0 and last["observed"] == last["transmitted"] + last["dropped"],
               f"counters do not add up: {last}")
         print(f"OK: overload accounted for, {last['dropped']} of {last['observed']} dropped")
