@@ -76,6 +76,7 @@ func TestSessionsAndAdministration(t *testing.T) {
 	}
 	viewer, admin := login("observe"), login("manage")
 	call("GET", "agents", "", viewer, 200)
+	call("GET", "events?outcome=failed", "", viewer, 400)
 	call("PUT", "rules/x", "{}", viewer, 403)
 	call("POST", "detections/x/ack", "{}", viewer, 403)
 	req := httptest.NewRequest(http.MethodDelete, "https://localhost/api/session", nil)
@@ -194,10 +195,12 @@ func TestOutcomeFilter(t *testing.T) {
 	}
 	h := Dashboard(s, true, "", "", nil)
 	for path, want := range map[string]string{
-		"events?type=outcome": `"attempt":"one","outcome":""`,
-		"connections":         `"attempt":"","outcome":"closed"`,
-		"detections":          `"attempt":"","outcome":"closed"`,
-		"metrics":             `"failed":1`,
+		"events?type=outcome":        `"attempt":"one","outcome":""`,
+		"connections":                `"attempt":"","outcome":"closed"`,
+		"events?outcome=closed":      `"total":1`,
+		"events?outcome=established": `"total":0`,
+		"detections":                 `"attempt":"","outcome":"closed"`,
+		"metrics":                    `"failed":1`,
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "/api/"+path, nil))

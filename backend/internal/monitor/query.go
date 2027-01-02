@@ -10,11 +10,13 @@ import (
 )
 
 type Query struct {
-	Since, Until                                        int64
-	Q, Host, Process, Container, Type, Severity, Status string
-	PID                                                 uint32
-	Limit, Offset                                       int
-	Asc                                                 bool
+	Since, Until                             int64
+	Q, Host, Process, Type, Severity, Status string
+	Container                                string // prefix, in any case
+	Outcome                                  string // established, closed or pending
+	PID                                      uint32
+	Limit, Offset                            int
+	Asc                                      bool
 }
 
 type Point struct {
@@ -31,6 +33,7 @@ type Metrics struct {
 	Connections int     `json:"connections"`
 	Failed      int     `json:"failed"` // connections closed before established
 	Detections  int     `json:"detections"`
+	Open        int     `json:"open"` // detections not acknowledged yet
 	Rate        float64 `json:"rate"`
 	Events      int     `json:"events"`
 	Trend       []Point `json:"trend"`
@@ -48,11 +51,21 @@ func (q Query) search(fields ...string) bool {
 	}
 	return false
 }
+func hasPrefixFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
+}
+
+// settles selects attempts only. An outcome record repeats the result of its
+// attempt and would count it twice.
+func (q Query) settles(e Event) bool {
+	return e.Type == "connect" && (e.Outcome == q.Outcome || e.Outcome == "" && q.Outcome == "pending")
+}
 func (q Query) match(e Event) bool {
 	if !q.includes(e.Timestamp) ||
 		q.Host != "" && q.Host != e.Host ||
 		q.Process != "" && q.Process != e.Process ||
-		q.Container != "" && q.Container != e.Container ||
+		!hasPrefixFold(e.Container, q.Container) ||
+		q.Outcome != "" && !q.settles(e) ||
 		q.Type != "" && q.Type != e.Type ||
 		q.PID != 0 && q.PID != e.PID {
 		return false
@@ -181,7 +194,9 @@ func (s *State) List(view string, q Query, now time.Time) any {
 				rs = append(rs, r)
 			}
 		}
-		return page(q, rs, func(a, b Rule) int { return cmp.Compare(a.ID, b.ID) })
+		return page(q, rs, func(a, b Rule) int {
+			return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
+		})
 	case "agents", "hosts":
 		as := []Agent{}
 		byHost := map[string]Agent{}
@@ -206,12 +221,13 @@ func (s *State) List(view string, q Query, now time.Time) any {
 		ds := []Detection{}
 		for _, d := range s.alerts.values {
 			if (q.Severity == "" || q.Severity == d.Rule.Severity) && (q.Status == "" || q.Status == d.Status) {
+				d = s.overlay(d)
 				filter := q
 				if q.search(d.Rule.ID, d.Rule.Name, d.ID) {
 					filter.Q = ""
 				}
 				if filter.match(d.Event) {
-					ds = append(ds, s.overlay(d))
+					ds = append(ds, d)
 				}
 			}
 		}
@@ -294,6 +310,9 @@ func (s *State) Metrics(q Query, now time.Time) Metrics {
 	for _, d := range s.alerts.values {
 		if d.Timestamp >= cutoff && q.includes(d.Timestamp) {
 			m.Detections++
+			if d.Status == "open" {
+				m.Open++
+			}
 		}
 	}
 	m.Rate = float64(m.Events) * 1000 / float64(max(1000, q.Until-q.Since))
