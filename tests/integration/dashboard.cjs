@@ -53,7 +53,7 @@ async function verify() {
       });
       const exec = events.find((e) => e.type === "exec");
       expect(exec).toMatchObject({ agent: "node-1", ppid: 1 });
-      expect(events).toHaveLength(3);
+      expect(events).toHaveLength(4);
       for (const event of events) expect(event.ppid).toBe(1);
       expect(events).toContainEqual(
         expect.objectContaining({
@@ -63,16 +63,30 @@ async function verify() {
           dport: 18765,
           state: "SYN_SENT",
           protocol: "tcp",
+          outcome: "closed",
+        }),
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          pid: exec.pid,
+          type: "outcome",
+          state: "CLOSE",
+          attempt: events.find((e) => e.type === "connect").id,
         }),
       );
       expect(events).toContainEqual(
         expect.objectContaining({ pid: exec.pid, type: "exit" }),
       );
       await expect(dialog).toContainText(String(exec.pid));
-      console.log("Restored wget exec, TCP attempt and exit for PID", exec.pid);
+      console.log(
+        "Restored wget exec, TCP attempt, outcome and exit for PID",
+        exec.pid,
+      );
     } else {
       await expect(dialog).toContainText("40001");
     }
+    // Joined again from the journal after every restart.
+    await expect(dialog).toContainText("Closed before established");
     await expect(dialog).toContainText("exec");
     const ack = dialog.getByRole("button", { name: "Acknowledge" });
     if (status === "open") {
