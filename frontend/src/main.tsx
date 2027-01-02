@@ -245,7 +245,7 @@ function Dashboard({ session }: { session: Session }) {
             <div className="content">
               <ErrorBox error={logout.error} />
               <Suspense fallback={<div className="skeleton" />}>
-                <Page key={id + (ranged ? range : "")} />
+                <Page key={id} />
               </Suspense>
             </div>
           </main>

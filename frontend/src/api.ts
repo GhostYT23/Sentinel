@@ -79,6 +79,16 @@ export const SessionContext = createContext<Session>({
   demo: false,
 });
 export const RangeContext = createContext(3600000);
+// Filters outlive a change of the time range. A page number or a paused
+// snapshot does not, so views drop it here.
+export function useRangeChange(onChange: () => void) {
+  const range = useContext(RangeContext);
+  const [seen, setSeen] = useState(range);
+  if (seen !== range) {
+    setSeen(range);
+    onChange();
+  }
+}
 export function useAdmin() {
   return useContext(SessionContext).role === "admin";
 }
