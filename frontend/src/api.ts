@@ -67,6 +67,7 @@ export type Metrics = {
   processes: number;
   connections: number;
   detections: number;
+  open: number;
   rate: number;
   events: number;
   failed: number;
@@ -108,6 +109,11 @@ export async function request<T>(
     headers: body !== undefined ? { "Content-Type": "application/json" } : {},
     body: JSON.stringify(body),
     cache: "no-store",
+  }).catch((err) => {
+    // Browsers word a network failure differently, none of them usefully.
+    throw err instanceof TypeError
+      ? new Error("Cannot reach the Sentinel server")
+      : err;
   });
   if (!response.ok) {
     if (response.status === 401 && path !== "session")

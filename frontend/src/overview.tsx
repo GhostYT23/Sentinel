@@ -141,20 +141,34 @@ function Summary({ m }: { m: Metrics }) {
         [
           [Server, "Active hosts", m.hosts, "agents"],
           [Cpu, "Observed processes", m.processes, "processes"],
-          [Network, "TCP connections", m.connections, "topology"],
-          [ShieldAlert, "Detections", m.detections, "security"],
+          [
+            Network,
+            "TCP connections",
+            m.connections,
+            "topology",
+            [count(m.failed) + " not established", "events?outcome=closed"],
+          ],
+          [
+            ShieldAlert,
+            "Detections",
+            m.detections,
+            "security",
+            [count(m.open) + " open", "security?status=open"],
+          ],
         ] as const
-      ).map(([Icon, title, n, path]) => (
-        <a href={"#" + path} key={path} className="metric panel">
-          <div>
+      ).map(([Icon, title, n, path, detail]) => (
+        <div key={path} className="metric panel">
+          <a href={"#" + path}>
             <Icon size={18} />
             {title}
-          </div>
+          </a>
           <b>{count(n)}</b>
-          {path === "topology" && (
-            <small>{count(m.failed)} not established</small>
+          {detail && (
+            <small>
+              <a href={"#" + detail[1]}>{detail[0]}</a>
+            </small>
           )}
-        </a>
+        </div>
       ))}
     </div>
   );

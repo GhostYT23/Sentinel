@@ -34,9 +34,14 @@ import {
   outcomeText,
   Severity,
   useDebounced,
+  ClearFilters,
+  linked,
+  outcomes,
+  outcomeOptions,
+  title,
 } from "./ui";
 
-function HostFilter({
+export function HostFilter({
   value,
   onChange,
 }: {
@@ -78,7 +83,7 @@ function ActivityList({
         >
           <time>{absolute(e.timestamp)}</time>
           <strong>
-            {e.type} · {e.process}
+            {title(e.type)} · {e.process}
           </strong>{" "}
           {endpoint(e.dst, e.dport)}
           {outcomeText(e) && " · " + outcomeText(e)}
@@ -214,6 +219,9 @@ export function treeOrder(events: Telemetry[]) {
 function Explorer({ processes = false }: { processes?: boolean }) {
   const [q, setQ] = useState("");
   const [type, setType] = useState("");
+  const [outcome, setOutcome] = useState(() =>
+    processes ? "" : linked("outcome", Object.keys(outcomes)),
+  );
   const [host, setHost] = useState("");
   const [container, setContainer] = useState("");
   const [tree, setTree] = useState(false);
@@ -235,6 +243,7 @@ function Explorer({ processes = false }: { processes?: boolean }) {
       container: scope,
       host,
       type,
+      outcome,
       sort,
       offset,
       limit: size,
@@ -246,6 +255,7 @@ function Explorer({ processes = false }: { processes?: boolean }) {
     setOffset(0);
   }
   useRangeChange(reset);
+  const filtered = !!(q || type || outcome || host || container);
   return (
     <>
       <div className="filter">
@@ -270,6 +280,8 @@ function Explorer({ processes = false }: { processes?: boolean }) {
             onChange={(v) => {
               reset();
               setType(v);
+              // Only connection attempts have an outcome to filter by.
+              if (v && v !== "connect") setOutcome("");
             }}
             label="Event type"
             options={[
@@ -282,6 +294,18 @@ function Explorer({ processes = false }: { processes?: boolean }) {
             ]}
           />
         )}
+        {!processes && (
+          <Field
+            value={outcome}
+            onChange={(v) => {
+              reset();
+              setOutcome(v);
+              if (v) setType("connect");
+            }}
+            label="Outcome"
+            options={outcomeOptions}
+          />
+        )}
         <input
           aria-label="Container"
           placeholder="Container ID"
@@ -289,6 +313,17 @@ function Explorer({ processes = false }: { processes?: boolean }) {
           onChange={(e) => {
             reset();
             setContainer(e.target.value);
+          }}
+        />
+        <ClearFilters
+          active={filtered}
+          onClear={() => {
+            reset();
+            setQ("");
+            setType("");
+            setOutcome("");
+            setHost("");
+            setContainer("");
           }}
         />
         {processes ? (
@@ -413,7 +448,7 @@ function Explorer({ processes = false }: { processes?: boolean }) {
                     </table>
                   </div>
                 ) : (
-                  <Empty />
+                  <Empty filtered={filtered} />
                 )}
                 <Pager
                   size={size}
