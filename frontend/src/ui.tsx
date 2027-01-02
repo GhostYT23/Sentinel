@@ -29,6 +29,26 @@ export function endpoint(ip: string, port: number) {
     ? (ip.includes(":") ? "[" + ip + "]" : ip) + (port ? ":" + port : "")
     : "—";
 }
+export const outcomes = {
+  established: "Established",
+  closed: "Closed before established",
+  pending: "Pending or not observed",
+};
+// A connect carries its outcome; an outcome record reports it as a TCP state.
+// Anything unrecognised is pending, never success.
+export function outcomeOf(e: Telemetry): keyof typeof outcomes | undefined {
+  if (e.type === "connect")
+    return e.outcome === "established" || e.outcome === "closed"
+      ? e.outcome
+      : "pending";
+  if (e.type !== "outcome") return;
+  if (e.state === "ESTABLISHED") return "established";
+  return e.state === "CLOSE" ? "closed" : "pending";
+}
+export function outcomeText(e: Telemetry) {
+  const outcome = outcomeOf(e);
+  return outcome && outcomes[outcome];
+}
 export function Panel({
   title,
   action,
@@ -256,7 +276,7 @@ export function EventFacts({ event: e }: { event: Telemetry }) {
           Container: e.container,
         }}
       />
-      {e.type === "connect" && (
+      {outcomeOf(e) && (
         <>
           <h3>Connection</h3>
           <Facts
@@ -265,6 +285,8 @@ export function EventFacts({ event: e }: { event: Telemetry }) {
               Destination: endpoint(e.dst, e.dport),
               Protocol: e.protocol,
               State: e.state,
+              Outcome: outcomeText(e),
+              ...(e.type === "outcome" && { "Attempt event ID": e.attempt }),
             }}
           />
         </>

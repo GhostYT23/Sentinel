@@ -59,6 +59,7 @@ test("topology groups observed paths with selectable nodes, links and filters", 
   await page.keyboard.press("Escape");
   await page.locator(".react-flow__edge-textbg").first().click();
   await expect(sheet).toContainText("Observed path");
+  await expect(sheet).toContainText("closed before established");
   await page.keyboard.press("Escape");
   await page.locator(".react-flow__controls-zoomin").click();
   await page.locator(".react-flow__controls-fitview").click();
@@ -92,6 +93,29 @@ test("review and acknowledge an observation in a fresh demo", async ({
   await expect(sheet).toHaveCount(0);
   await page.getByLabel("Status", { exact: true }).selectOption("acknowledged");
   await expect(page.locator("tbody tr").first()).toContainText("acknowledged");
+});
+test("a detection shows whether its connection was established", async ({
+  page,
+}) => {
+  await page.goto("/#security");
+  const rows = page.locator("tbody tr").filter({ hasText: "203.0.113.42:443" });
+  await expect(rows).toHaveCount(2);
+  const sheet = page.getByRole("dialog");
+  const outcome = sheet.locator("dl > div").filter({ hasText: "Outcome" });
+  // Newest first: the later attempt succeeded and the earlier one did not.
+  for (const [index, text] of [
+    "Established",
+    "Closed before established",
+  ].entries()) {
+    await rows.nth(index).getByRole("button").click();
+    await expect(outcome.locator("dd")).toHaveText(text);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+  }
+  await page.getByRole("link", { name: "Event explorer" }).click();
+  await page.getByLabel("Event type").selectOption("outcome");
+  await expect(page.locator("tbody tr").first()).toContainText(/established/i);
+  await expect(page.locator("tbody .type").first()).toHaveText("outcome");
 });
 test("rule validation, versioning and disabling", async ({ page }) => {
   const name = "Test policy " + Date.now();

@@ -11,7 +11,7 @@ import "@xyflow/react/style.css";
 import { Server, Globe, Box } from "lucide-react";
 import { useState, useMemo } from "react";
 import { useResource, type Page, type Telemetry } from "./api";
-import { type Group, organize } from "./graph";
+import { type Group, organize, tally, noneEstablished } from "./graph";
 import {
   Dialog,
   Field,
@@ -22,10 +22,18 @@ import {
   EventFacts,
   absolute,
   count,
+  outcomes,
+  outcomeText,
   useDebounced,
 } from "./ui";
 import "./network.css";
 
+function summary(events: Telemetry[]) {
+  const counts = tally(events);
+  return (Object.keys(outcomes) as (keyof typeof outcomes)[])
+    .map((k) => count(counts[k]) + " " + outcomes[k].toLowerCase())
+    .join(" · ");
+}
 function layout(events: Telemetry[]) {
   const { columns, links, shown } = organize(events);
   const nodes: Node[] = [];
@@ -60,15 +68,21 @@ function layout(events: Telemetry[]) {
   const edges: Edge[] = links.map((item) => {
     const color = item.from[0] === "h" ? "#598ef3" : "#3ebaac";
     const n = item.events.length;
+    const dashed = noneEstablished(item.events);
     return {
       id: encodeURIComponent(item.key),
       source: encodeURIComponent(item.from),
       target: encodeURIComponent(item.to),
       data: { item },
-      ariaLabel: item.label + ", " + n + " connections",
-      style: { stroke: color, strokeWidth: 1 + Math.log2(n) / 2 },
+      ariaLabel:
+        item.label + ", " + n + " connections, " + summary(item.events),
+      style: {
+        stroke: color,
+        strokeWidth: 1 + Math.log2(n) / 2,
+        strokeDasharray: dashed ? "7 5" : undefined,
+      },
       markerEnd: { type: MarkerType.ArrowClosed, color },
-      label: String(n),
+      label: dashed ? n + " · none established" : String(n),
       labelStyle: { fill: "#dee8fb", fontWeight: 600, fontSize: 14 },
       labelBgStyle: { fill: "#1b2636", stroke: "#334258" },
       labelBgBorderRadius: 5,
@@ -85,15 +99,16 @@ function Selection({ group, onClose }: { group: Group; onClose: () => void }) {
       <p>
         {group.detail} · {count(group.events.length)} observations
       </p>
+      <p>{summary(group.events)}</p>
       <Field
         label="Observation"
         value={String(index)}
         options={group.events.map(
           (e, i) =>
-            [String(i), absolute(e.timestamp) + " · " + e.process] as [
-              string,
-              string,
-            ],
+            [
+              String(i),
+              [absolute(e.timestamp), e.process, outcomeText(e)].join(" · "),
+            ] as [string, string],
         )}
         onChange={(v) => setIndex(+v)}
       />
@@ -145,10 +160,11 @@ function MapCanvas({ data }: { data: Page<Telemetry> }) {
           value=""
           options={[
             ["", "Inspect a link…"],
-            ...edges.map(
-              (e, i) =>
-                [String(i), (e.data?.item as Group).label] as [string, string],
-            ),
+            ...edges.map((e, i) => {
+              const { label, events } = e.data?.item as Group;
+              const note = noneEstablished(events) ? " (none established)" : "";
+              return [String(i), label + note] as [string, string];
+            }),
           ]}
           onChange={(v) => {
             if (v) inspect(edges[Number(v)]);
@@ -157,7 +173,8 @@ function MapCanvas({ data }: { data: Page<Telemetry> }) {
         <p className="note">
           Showing {count(shown)} of {count(data.total)} connections. Limited to
           the latest 500 records and 12 nodes per column. Select a node or link
-          to inspect its observations.
+          to inspect its observations. A dashed link has settled attempts and
+          none was established.
         </p>
       </div>
       {active && <Selection group={active} onClose={() => select(undefined)} />}
