@@ -7,7 +7,13 @@ import {
   AlertCircle,
   ArrowUpRight,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Telemetry, Page } from "./api";
 import type { UseQueryResult } from "@tanstack/react-query";
 
@@ -135,32 +141,66 @@ export function Dialog({
   title,
   children,
   onClose,
+  unsaved = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
+  unsaved?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  const pressed = useRef(false);
+  const [asking, ask] = useState(false);
+  // A layout effect closes the element while it is still in the document,
+  // so the browser can return the focus to the control that opened it.
+  useLayoutEffect(() => {
     const el = ref.current!;
     el.showModal();
     return () => el.close();
   }, []);
+  function leave() {
+    if (unsaved) ask(true);
+    else onClose();
+  }
   return (
     <dialog
       ref={ref}
       aria-label={title}
-      onCancel={onClose}
+      onCancel={(e) => {
+        e.preventDefault();
+        leave();
+      }}
+      onClose={() => {
+        // Browsers ignore a second cancelled Escape and close anyway.
+        if (!ref.current || ref.current.open) return;
+        if (unsaved) ref.current.showModal();
+        leave();
+      }}
+      onPointerDown={(e) => {
+        pressed.current = e.target === ref.current;
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose();
+        // A text selection can start inside the sheet and end on the backdrop.
+        if (e.target === ref.current && pressed.current) leave();
       }}
     >
       <div className="sheet">
         <div className="sheet-title">
           <h2>{title}</h2>
-          <button aria-label="Close" className="icon" onClick={onClose}>
+          <button aria-label="Close" className="icon" onClick={leave}>
             <X size={18} />
           </button>
+          {asking && (
+            <div role="alert" className="warning">
+              <span>Discard your unsaved changes?</span>
+              <button type="button" autoFocus onClick={() => ask(false)}>
+                Keep editing
+              </button>
+              <button type="button" onClick={onClose}>
+                Discard
+              </button>
+            </div>
+          )}
         </div>
         <div className="sheet-content">{children}</div>
       </div>
